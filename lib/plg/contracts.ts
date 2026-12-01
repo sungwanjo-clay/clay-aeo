@@ -96,6 +96,7 @@ export function validate(name: Name, payload: unknown, ranges: string[] = []): V
       const empty = [...days].filter(d => !(hp.get(d)! > 0))
       if (empty.length > 2) problems.push(`days with no new homepage visitors: ${empty.slice(0, 5).join(', ')}`)
       if (rows.some(r => num(r, 'x') > num(r, 'a'))) problems.push('a day with CTA clickers above new visitors')
+      if (rows.some(r => num(r, 'w') > num(r, 'a'))) problems.push('a day with 1-day workspaces above new visitors')
       const wsDays = new Set(rows.filter(r => num(r, 'p') > 0).map(r => str(r, 'b').slice(0, 10)))
       if (wsDays.size < days.size - 2) problems.push(`days with no workspaces: ${days.size - wsDays.size}`)
       break

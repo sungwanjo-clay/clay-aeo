@@ -26,7 +26,9 @@
  *   path  d = page type|path          like all: per range, the 40 entry paths with the most new visitors plus each page
  *                                     type's top 10 (any path with a new visitor), so a page-type filter shows its own pages; paths on
  *                                     sites other than clay.com are prefixed with the site (signup:/, university:/…)
- * croTrendSql rows (b = day): k = 'day', d = page type, same columns as all; the last 26 weeks to the data end.
+ * croTrendSql rows (b = day): k = 'day', d = page type, same columns as all plus w (new visitors whose first session
+ *                created a workspace within 24 hours of its start: the attributed first-touch session is that session);
+ *                the last 26 weeks to the data end.
  */
 import { addDays, type ISODate } from '../dates'
 import { rangeTable } from '../offline'
@@ -104,7 +106,7 @@ sx AS (
   FROM ty LEFT JOIN nesk ON nesk."sid" = ty."sid"
 ),
 aw0 AS (
-  SELECT b."SESSION_ID" AS "sid", CAST(b."WORKSPACE_CREATED_AT_UTC" AS date) AS "cday",
+  SELECT b."SESSION_ID" AS "sid", CAST(b."WORKSPACE_CREATED_AT_UTC" AS date) AS "cday", b."WORKSPACE_CREATED_AT_UTC" AS "cts",
          CASE WHEN b."BINARY_CONVERTED_CUSTOMER" = 1 THEN CAST(b."FIRST_INVOICE_UTC" AS date) END AS "iday"
   FROM ${t(CRO_TABLES.blended)} b
   WHERE b."ATTRIBUTION_WINDOW" = 'unbounded' AND b."ATTRIBUTION_TYPE" = 'first_touch'
@@ -166,11 +168,17 @@ GROUP BY rng."lbl", neclk."zone", neclk."motion"`
 export function croTrendSql(dataEnd: ISODate): string {
   const from = addDays(dataEnd, -(CRO.trendDays - 1))
   return `WITH ${sessionCtes(from, dataEnd)},
+w1 AS (
+  SELECT DISTINCT ty."sid" FROM ty JOIN aw0 ON aw0."sid" = ty."sid"
+  WHERE ty."isnew" = 1 AND aw0."cts" >= ty."ts" - INTERVAL '1 minute' AND aw0."cts" < ty."ts" + INTERVAL '1 day'
+),
 ud AS (
-  SELECT "day", "lpt", 1 AS "n", "isnew" AS "a", 0 AS "ws", "ck" AS "x", "dm" AS "c", "bot" AS "y", "ss" AS "z", 0 AS "cu" FROM sx
-  UNION ALL SELECT "cday", "lpt", 0, 0, 1, 0, 0, 0, 0, 0 FROM aw WHERE "cday" BETWEEN ${d(from)} AND ${d(dataEnd)}
-  UNION ALL SELECT "iday", "lpt", 0, 0, 0, 0, 0, 0, 0, 1 FROM aw WHERE "iday" BETWEEN ${d(from)} AND ${d(dataEnd)}
+  SELECT sx."day", sx."lpt", 1 AS "n", sx."isnew" AS "a", 0 AS "ws", sx."ck" AS "x", sx."dm" AS "c", sx."bot" AS "y", sx."ss" AS "z", 0 AS "cu",
+         CASE WHEN w1."sid" IS NULL THEN 0 ELSE 1 END AS "w"
+  FROM sx LEFT JOIN w1 ON w1."sid" = sx."sid"
+  UNION ALL SELECT "cday", "lpt", 0, 0, 1, 0, 0, 0, 0, 0, 0 FROM aw WHERE "cday" BETWEEN ${d(from)} AND ${d(dataEnd)}
+  UNION ALL SELECT "iday", "lpt", 0, 0, 0, 0, 0, 0, 0, 1, 0 FROM aw WHERE "iday" BETWEEN ${d(from)} AND ${d(dataEnd)}
 )
-SELECT 'day' AS "k", CAST("day" AS string) AS "b", "lpt" AS "d", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q"
+SELECT 'day' AS "k", CAST("day" AS string) AS "b", "lpt" AS "d", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("w") AS "w"
 FROM ud GROUP BY "day", "lpt"`
 }

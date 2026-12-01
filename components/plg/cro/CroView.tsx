@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { CRO } from '@/lib/plg/cro/sql'
 import { PAGE_TYPES } from '@/lib/plg/cro/pageTypes'
-import { ZONE_LABEL, botShare, convRate, croInsight, ctr, cut, demoShare, rate, trend, type CroCut, type CroData, type Seg, type SegRow } from '@/lib/plg/cro/compute'
+import { ZONE_LABEL, botShare, convRate, conv1d, croInsight, ctr, cut, demoShare, rate, trend, type CroCut, type CroData, type Seg, type SegRow } from '@/lib/plg/cro/compute'
 import { mondayOf, type ISODate } from '@/lib/plg/dates'
 import WhatMoved from '../WhatMoved'
 import SectionBar, { Chip, MultiSelect } from '../SectionBar'
@@ -20,7 +20,8 @@ const PP = ({ c, p }: { c: number | null; p: number | null }) => {
   const d = (c - p) * 100
   return <span style={{ ...mono, color: deltaColor(Math.abs(d) < 0.05 ? 0 : d) }}>{fmtPp(Math.abs(d) < 0.05 ? 0 : d)}</span>
 }
-const KEY_PAGES = ['Homepage', 'Pricing']
+const DEFAULT_TREND = ['Homepage']
+const QUICK = ['Homepage', 'Pricing', 'Blog', 'University', 'Dossier']
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every(x => b.includes(x))
 
 function Tile({ label, value, tip, children, muted }: { label: string; value: string; tip?: React.ReactNode; children: React.ReactNode; muted?: boolean }) {
@@ -49,9 +50,7 @@ export default function CroView({ v, loading }: { v: CroData; loading?: boolean 
       <SectionBar label="Page type filter">
         <span className="text-[12px] uppercase mr-1" style={{ color: T.muted, letterSpacing: '0.12em', fontFamily: T.mono }}>Page type</span>
         <Chip on={!types.length} onClick={() => setTypes([])}>All pages</Chip>
-        <Chip on={sameSet(types, ['Homepage'])} onClick={() => setTypes(['Homepage'])}>Homepage</Chip>
-        <Chip on={sameSet(types, ['Pricing'])} onClick={() => setTypes(['Pricing'])}>Pricing</Chip>
-        <Chip on={sameSet(types, KEY_PAGES)} onClick={() => setTypes(KEY_PAGES)}>Homepage + Pricing</Chip>
+        {QUICK.map(q => <Chip key={q} on={sameSet(types, [q])} onClick={() => setTypes([q])}>{q}</Chip>)}
         <MultiSelect label="All page types" value={types} onChange={setTypes}
           options={PAGE_TYPES.filter(t => counts.has(t)).map(t => ({ id: t, label: t, n: counts.get(t) }))} />
         <span className="text-[13px] sm:ml-auto" style={{ color: T.muted }}>Showing <b style={{ color: T.ink }}>{scope}</b></span>
@@ -81,7 +80,7 @@ export default function CroView({ v, loading }: { v: CroData; loading?: boolean 
 
       <WhatMoved insight={{ ...insight, title: 'What moved · conversion' }} />
 
-      <Trend v={v} types={types.length ? types.slice(0, 6) : KEY_PAGES} defaulted={!types.length} more={types.length > 6} />
+      <Trend v={v} types={types.length ? types.slice(0, 6) : DEFAULT_TREND} defaulted={!types.length} more={types.length > 6} />
 
       <SegTable title="By page type" sub="Where new visitors first land. Click a row to add it to the filter." rows={base.landing} total={base.total}
         selected={types} onPick={toggle} />
@@ -238,13 +237,14 @@ function CtaZones({ c, filtered, scope }: { c: CroCut; filtered: boolean; scope:
   )
 }
 
-type Metric = 'ws' | 'cust' | 'visits' | 'visitors' | 'conv' | 'ctr' | 'demo'
+type Metric = 'ws' | 'cust' | 'visits' | 'visitors' | 'conv' | 'conv1d' | 'ctr' | 'demo'
 const METRIC: Record<Metric, { label: string; f: (s: Seg) => number | null; fmt: (n: number) => string }> = {
   ws: { label: 'New workspaces', f: s => s.converted, fmt: n => fmtInt(n) },
   cust: { label: 'New customers', f: s => s.customers, fmt: n => fmtInt(n) },
   visits: { label: 'Visits (first sessions, bots excluded)', f: s => s.entries - s.bots, fmt: n => fmtInt(n) },
   visitors: { label: 'New visitors', f: s => s.newVisitors, fmt: n => fmtInt(n) },
   conv: { label: 'Workspaces per new visitor', f: s => convRate(s), fmt: n => fmtPct(n, 1) },
+  conv1d: { label: 'Workspace 1-day conversion rate', f: s => conv1d(s), fmt: n => fmtPct(n, 2) },
   ctr: { label: 'CTA click-through', f: s => ctr(s), fmt: n => fmtPct(n, 1) },
   demo: { label: 'Demo share of CTA clickers', f: s => demoShare(s), fmt: n => fmtPct(n, 0) },
 }
@@ -263,8 +263,8 @@ function Trend({ v, types, defaulted, more }: { v: CroData; types: string[]; def
         <div className="flex flex-col gap-1">
           <H2>Page types over time</H2>
           <p className="text-[15px]" style={{ color: T.muted }}>
-            {defaulted ? 'Homepage and Pricing, the two biggest entry points; pick page types in the bar above to compare others. ' : more ? 'The first 6 selected page types. ' : ''}
-            Last {Math.round(CRO.trendDays / 7)} weeks, through the day before the data end; not tied to the date filter. Workspaces by created day, new customers by first-invoice day, visitors by first-visit day.
+            {defaulted ? 'Homepage, the biggest entry point; pick page types in the bar above to compare others. ' : more ? 'The first 6 selected page types. ' : ''}
+            Last {Math.round(CRO.trendDays / 7)} weeks, through the day before the data end; not tied to the date filter. Workspaces by created day, new customers by first-invoice day, visitors by first-visit day. 1-day conversion rate: new visitors whose first session created a workspace within 24 hours, by first-visit day, so it doesn’t mix cohorts like workspaces per new visitor does.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -274,7 +274,9 @@ function Trend({ v, types, defaulted, more }: { v: CroData; types: string[]; def
           <Segmented ariaLabel="Grain" value={grain} onChange={setGrain} options={[{ id: 'day', label: 'Daily' }, { id: 'week', label: 'Weekly' }]} />
         </div>
       </div>
-      {!v.days ? <p className="text-[15px]" style={{ color: T.muted }}>Loading the trend…</p> : !data.length ? <p className="text-[15px]" style={{ color: T.muted }}>No data for these page types.</p> :
+      {!v.days ? <p className="text-[15px]" style={{ color: T.muted }}>Loading the trend…</p>
+        : m === 'conv1d' && !v.days.some(r => r.s.w1 > 0) ? <p className="text-[15px]" style={{ color: T.muted }}>The 1-day conversion rate isn’t in this saved copy yet; it arrives with the next daily refresh (or connect Clay Sigma to load it now).</p>
+        : !data.length ? <p className="text-[15px]" style={{ color: T.muted }}>No data for these page types.</p> :
       <div className="h-[320px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 16, right: 16, bottom: 0, left: 0 }}>
