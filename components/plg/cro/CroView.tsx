@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { CRO } from '@/lib/plg/cro/sql'
 import { PAGE_TYPES } from '@/lib/plg/cro/pageTypes'
-import { ZONE_LABEL, botShare, convRate, conv1d, croInsight, ctr, cut, demoShare, rate, trend, type CroCut, type CroData, type Seg, type SegRow } from '@/lib/plg/cro/compute'
+import { ZONE_LABEL, botShare, convRate, conv1d, croInsight, ctr, cut, demoShare, rate, trend, trendStart, type CroCut, type CroData, type Seg, type SegRow } from '@/lib/plg/cro/compute'
 import { mondayOf, type ISODate } from '@/lib/plg/dates'
 import WhatMoved from '../WhatMoved'
 import SectionBar, { Chip, MultiSelect } from '../SectionBar'
@@ -36,7 +36,7 @@ function Tile({ label, value, tip, children, muted }: { label: string; value: st
 const ppLine = (c: number | null, p: number | null) => <><PP c={c} p={p} /> <span style={{ color: T.muted }}>vs period before ({fmtPct(p, 1)})</span></>
 
 /** Conversion deep dive: every table, chart and tile follows the page-type filter in the section's sticky bar. */
-export default function CroView({ v, loading }: { v: CroData; loading?: boolean }) {
+export default function CroView({ v, loading, range = null, grain = 'week' }: { v: CroData; loading?: boolean; range?: Ranges | null; grain?: Grain }) {
   const [types, setTypes] = useState<string[]>([])
   const toggle = (t: string) => setTypes(x => (x.includes(t) ? x.filter(y => y !== t) : [...x, t]))
   const base = useMemo(() => cut(v, []), [v])
@@ -80,7 +80,7 @@ export default function CroView({ v, loading }: { v: CroData; loading?: boolean 
 
       <WhatMoved insight={{ ...insight, title: 'What moved · conversion' }} />
 
-      <Trend v={v} types={types.length ? types.slice(0, 6) : DEFAULT_TREND} defaulted={!types.length} more={types.length > 6} />
+      <Trend v={v} types={types.length ? types.slice(0, 6) : DEFAULT_TREND} defaulted={!types.length} more={types.length > 6} range={range} grain={grain} />
 
       <SegTable title="By page type" sub="Where new visitors first land. Click a row to add it to the filter." rows={base.landing} total={base.total}
         selected={types} onPick={toggle} />
@@ -249,14 +249,27 @@ const METRIC: Record<Metric, { label: string; f: (s: Seg) => number | null; fmt:
   demo: { label: 'Demo share of CTA clickers', f: s => demoShare(s), fmt: n => fmtPct(n, 0) },
 }
 const LINE = ['#2F5BEA', '#C2410C', '#1F8A4C', '#7C3AED', '#B45309', '#0E7490']
-function Trend({ v, types, defaulted, more }: { v: CroData; types: string[]; defaulted: boolean; more: boolean }) {
+type Grain = 'day' | 'week' | 'month'
+type Ranges = { cur: [ISODate, ISODate]; prev: [ISODate, ISODate] }
+function Trend({ v, types, defaulted, more, range, grain }: { v: CroData; types: string[]; defaulted: boolean; more: boolean; range: Ranges | null; grain: Grain }) {
   const [m, setM] = useState<Metric>('ws')
-  const [grain, setGrain] = useState<'day' | 'week'>('week')
-  const data = useMemo(() => trend(v, types, grain).map(p => ({ k: p.k, ...Object.fromEntries(types.map(t => [t, p.byType[t] ? METRIC[m].f(p.byType[t]) : null])) })), [v, types, grain, m])
-  const x = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-  const near = (d: ISODate) => (grain === 'week' ? mondayOf(d) : d)
+  const cur = range?.cur ?? null, prev = range?.prev ?? null
+  // Comparison line only with one page type: two dashed lines per type would be unreadable.
+  const withPrev = types.length === 1 && !!prev
+  const data = useMemo(() => {
+    if (!cur) return []
+    const val = (s?: Seg) => (s ? METRIC[m].f(s) : null)
+    const c = trend(v, types, grain, cur)
+    const p = withPrev ? trend(v, types, grain, prev!) : []
+    return c.map((pt, i) => ({ k: pt.k, pk: p[i]?.k ?? null, ...Object.fromEntries(types.map(t => [t, val(pt.byType[t])])), ...(withPrev ? { prev: val(p[i]?.byType[types[0]]) } : {}) }))
+  }, [v, types, grain, m, cur?.[0], cur?.[1], prev?.[0], prev?.[1], withPrev])
+  const fmtD = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', grain === 'month' ? { month: 'short', year: '2-digit', timeZone: 'UTC' } : { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const near = (d: ISODate) => (grain === 'week' ? mondayOf(d) : grain === 'month' ? `${d.slice(0, 7)}-01` : d)
   const det = near(CRO.detectionChange as ISODate)
   const showDetection = data.some(p => p.k < det) && data.some(p => p.k > det)
+  const start = trendStart(v)
+  const short = !!(cur && start && start > (withPrev ? [cur[0], prev![0]].sort()[0] : cur[0]))
+  const gl = grain === 'day' ? 'Daily' : grain === 'week' ? 'Weekly (whole Mon–Sun weeks)' : 'Monthly'
   return (
     <Card className="p-5 sm:p-8 flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -264,33 +277,34 @@ function Trend({ v, types, defaulted, more }: { v: CroData; types: string[]; def
           <H2>Page types over time</H2>
           <p className="text-[15px]" style={{ color: T.muted }}>
             {defaulted ? 'Homepage, the biggest entry point; pick page types in the bar above to compare others. ' : more ? 'The first 6 selected page types. ' : ''}
-            Last {Math.round(CRO.trendDays / 7)} weeks, through the day before the data end; not tied to the date filter. Workspaces by created day, new customers by first-invoice day, visitors by first-visit day. 1-day conversion rate: new visitors whose first session created a workspace within 24 hours, by first-visit day, so it doesn’t mix cohorts like workspaces per new visitor does.
+            {gl}, following the date filter{cur ? ` (${fmtD(cur[0])} – ${fmtD(cur[1] < v.complete ? cur[1] : v.complete)})` : ''} and the chart grain; {withPrev ? 'the dashed line is the comparison period, lined up period by period. ' : 'pick a single page type to see the comparison period. '}
+            Workspaces by created day, new customers by first-invoice day, visitors by first-visit day. 1-day conversion rate: new visitors whose first session created a workspace within 24 hours, by first-visit day, so it doesn’t mix cohorts like workspaces per new visitor does.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <select aria-label="Metric" value={m} onChange={e => setM(e.target.value as Metric)} className="rounded-full px-3 py-1.5 text-[14px]" style={{ border: `1px solid ${T.border}`, background: '#fff', color: T.ink }}>
-            {(Object.keys(METRIC) as Metric[]).map(k => <option key={k} value={k}>{METRIC[k].label}</option>)}
-          </select>
-          <Segmented ariaLabel="Grain" value={grain} onChange={setGrain} options={[{ id: 'day', label: 'Daily' }, { id: 'week', label: 'Weekly' }]} />
-        </div>
+        <select aria-label="Metric" value={m} onChange={e => setM(e.target.value as Metric)} className="rounded-full px-3 py-1.5 text-[14px]" style={{ border: `1px solid ${T.border}`, background: '#fff', color: T.ink }}>
+          {(Object.keys(METRIC) as Metric[]).map(k => <option key={k} value={k}>{METRIC[k].label}</option>)}
+        </select>
       </div>
       {!v.days ? <p className="text-[15px]" style={{ color: T.muted }}>Loading the trend…</p>
         : m === 'conv1d' && !v.days.some(r => r.s.w1 > 0) ? <p className="text-[15px]" style={{ color: T.muted }}>The 1-day conversion rate isn’t in this saved copy yet; it arrives with the next daily refresh (or connect Clay Sigma to load it now).</p>
-        : !data.length ? <p className="text-[15px]" style={{ color: T.muted }}>No data for these page types.</p> :
+        : !data.length ? <p className="text-[15px]" style={{ color: T.muted }}>{grain === 'week' ? 'No whole Mon–Sun week in these dates; switch the grain to Daily.' : 'No data for these page types and dates.'}</p> :
       <div className="h-[320px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 16, right: 16, bottom: 0, left: 0 }}>
             <CartesianGrid stroke={T.barTrack} vertical={false} />
-            <XAxis dataKey="k" tickFormatter={x} tick={{ fontSize: 12, fill: T.muted }} minTickGap={24} />
+            <XAxis dataKey="k" tickFormatter={fmtD} tick={{ fontSize: 12, fill: T.muted }} minTickGap={24} />
             <YAxis tickFormatter={n => METRIC[m].fmt(n)} tick={{ fontSize: 12, fill: T.muted }} width={56} />
-            <Tooltip formatter={n => METRIC[m].fmt(Number(n))} labelFormatter={l => x(String(l))} />
+            <Tooltip formatter={(n, name) => [METRIC[m].fmt(Number(n)), String(name)]}
+              labelFormatter={(l, p) => { const pk = (p?.[0]?.payload as { pk?: string } | undefined)?.pk; return withPrev && pk ? `${fmtD(String(l))} (vs ${fmtD(pk)})` : fmtD(String(l)) }} />
             <Legend />
             {showDetection && <ReferenceLine x={det} stroke={T.faint} strokeDasharray="2 3" label={{ value: 'Workspace detection change', position: 'insideTopRight', fontSize: 11, fill: T.muted }} />}
-            {types.map((t, i) => <Line key={t} type="monotone" dataKey={t} name={t} stroke={LINE[i % LINE.length]} strokeWidth={2} dot={false} connectNulls />)}
+            {types.map((t, i) => <Line key={t} type="monotone" dataKey={t} name={t} stroke={LINE[i % LINE.length]} strokeWidth={2} dot={data.length <= 2} connectNulls />)}
+            {withPrev && <Line type="monotone" dataKey="prev" name={`${types[0]}, comparison period`} stroke="#9A968E" strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />}
           </LineChart>
         </ResponsiveContainer>
       </div>}
-      {showDetection && <p className="text-[13px]" style={{ color: T.muted }}>On {x(CRO.detectionChange)} prior-workspace detection widened, so more first-time visitors count as existing users and the new-visitor denominator shrinks from then on.</p>}
+      {short && <p className="text-[13px]" style={{ color: T.muted }}>This copy of the trend starts {fmtD(start!)}, so earlier days in these dates aren’t shown.</p>}
+      {showDetection && <p className="text-[13px]" style={{ color: T.muted }}>On {fmtD(CRO.detectionChange)} prior-workspace detection widened, so more first-time visitors count as existing users and the new-visitor denominator shrinks from then on.</p>}
     </Card>
   )
 }

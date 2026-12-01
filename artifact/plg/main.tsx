@@ -487,7 +487,9 @@ function App() {
   const croText = useMemo(() => (secRanges && dataEnd && route.tab === 'workspaces' && !offline ? croSql(secRanges, dataEnd) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [socialRanges?.cur[0], socialRanges?.cur[1], socialRanges?.prev[0], socialRanges?.prev[1], dataEnd, route.tab, offline])
-  const croTrendText = useMemo(() => (dataEnd && route.tab === 'workspaces' && !offline ? croTrendSql(dataEnd) : null), [dataEnd, route.tab, offline])
+  // The Page types chart follows the date filter: from the earliest day of the current or comparison period.
+  const trendFrom = socialRanges ? [socialRanges.cur[0], socialRanges.prev[0]].sort()[0] : null
+  const croTrendText = useMemo(() => (dataEnd && trendFrom && route.tab === 'workspaces' && !offline ? croTrendSql(dataEnd, trendFrom) : null), [dataEnd, trendFrom, route.tab, offline])
   const tier4ListText = useMemo(() => (dataEnd && route.tab === 'workspaces' && !offline ? tier4ListSql(dataEnd) : null), [dataEnd, route.tab, offline])
   // Daily series for the cumulative chart's metric picker: this view's current and previous ranges.
   const dailyText = useMemo(() => {
@@ -595,12 +597,10 @@ function App() {
       if (due(saved.tier4 ?? null) && route.tab !== 'workspaces' && !keepSaved('tier4')) jobs.push(['tier4', tier4Sql(sr)])
       if (due(saved.tier4list ?? null) && route.tab !== 'workspaces' && !keepSaved('tier4list')) jobs.push(['tier4list', tier4ListSql(dataEnd)])
       if (due(saved.cro ?? null) && route.tab !== 'workspaces' && !keepSaved('cro')) jobs.push(['cro', croSql(sr, dataEnd)])
-      if (due(saved.crotrend ?? null) && route.tab !== 'workspaces' && !keepSaved('crotrend')) jobs.push(['crotrend', croTrendSql(dataEnd)])
+      const [lo, hi] = savedDailyRange(OFFLINE_COMBOS.map(c => planDashboard(new URLSearchParams(comboQs(c.preset, c.compare)), dataEnd, savedQuarters)))
+      if (due(saved.crotrend ?? null) && route.tab !== 'workspaces' && !keepSaved('crotrend')) jobs.push(['crotrend', croTrendSql(dataEnd, lo)])
       if (due(saved.creators ?? null) && route.tab !== 'insights' && !keepSaved('creators')) jobs.push(['creators', creatorsSql(dataEnd)])
-      if (due(saved.daily ?? null) && !keepSaved('daily')) {
-        const [lo, hi] = savedDailyRange(OFFLINE_COMBOS.map(c => planDashboard(new URLSearchParams(comboQs(c.preset, c.compare)), dataEnd, savedQuarters)))
-        jobs.push(['daily', dailySql(lo, hi, dataEnd)])
-      }
+      if (due(saved.daily ?? null) && !keepSaved('daily')) jobs.push(['daily', dailySql(lo, hi, dataEnd)])
       for (const [name, text] of jobs) {
         try {
           const res = await mcp.callTool(SIGMA.server, 'query', { query: { type: 'connection', connectionId: SIGMA.connectionId, sql: text } })
@@ -623,7 +623,7 @@ function App() {
     if (route.tab === 'startup') return startupSources(sr ? startupSql(sr) : null)
     const ws = workspacesSources(sql, freshnessSql(todayUTC()), plan && effEnd ? dailySql(...savedDailyRange([plan]), effEnd) : null)
     const t4 = tier4Sources(sr ? tier4Sql([sr.cur, sr.prev]) : null, effEnd ? tier4ListSql(effEnd) : null)
-    const cr = croSources(sr && effEnd ? croSql([sr.cur, sr.prev], effEnd) : null, effEnd ? croTrendSql(effEnd) : null)
+    const cr = croSources(sr && effEnd ? croSql([sr.cur, sr.prev], effEnd) : null, effEnd ? croTrendSql(effEnd, sr ? [sr.cur[0], sr.prev[0]].sort()[0] : undefined) : null)
     return { sources: [...ws.sources, ...cr.sources, ...t4.sources], queries: [...ws.queries, ...cr.queries, ...t4.queries], notes: [...(ws.notes ?? []), ...(cr.notes ?? []), ...(t4.notes ?? [])] }
   }, [route.tab, plan, effEnd, yt, sql, aeo])
 
@@ -670,7 +670,7 @@ function App() {
     : secProblem.cro && !croView ? <p className="text-[15px]" style={{ color: T.neg }}>{problemCopy(secProblem.cro).title}: {problemCopy(secProblem.cro).body}</p>
     : !croView ? <p className="text-[15px]" style={{ color: T.muted }}>{offline ? 'No saved copy of this section yet. It needs a Clay Sigma connection.' : 'Querying Sigma for landing-page conversion… this one scans site sessions and can take up to a minute.'}</p>
     : 'error' in croView ? <p className="text-[15px]" style={{ color: T.neg }}>{croView.error}</p>
-    : <CroView v={croView.v!} loading={croView.stale} />
+    : <CroView v={croView.v!} loading={croView.stale} range={socialRanges} grain={plan?.params.grain ?? 'week'} />
   const tier4Pane = route.tab !== 'workspaces' ? null
     : secProblem.tier4 && !tier4View ? <p className="text-[15px]" style={{ color: T.neg }}>{problemCopy(secProblem.tier4).title}: {problemCopy(secProblem.tier4).body}</p>
     : !tier4View ? <p className="text-[15px]" style={{ color: T.muted }}>{offline ? 'No saved copy of this section yet. It needs a Clay Sigma connection.' : 'Querying Sigma for Tier 4 hand-raisers… first load takes 10–30 seconds.'}</p>

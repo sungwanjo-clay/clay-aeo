@@ -104,7 +104,7 @@ export function croSources(sql: string | null, trend: string | null = null): Tab
     ],
     queries: [
       ...(sql ? [{ label: 'Conversion query (current filters)', sql, note: 'Definitions from monty (Clay’s data analyst agent), growth-marketing landing-page playbook. Page types: lib/plg/cro/pageTypes.ts. ' + SIGMA_NOTE }] : []),
-      ...(trend ? [{ label: 'Conversion trend by page type (last 26 weeks)', sql: trend }] : []),
+      ...(trend ? [{ label: 'Conversion trend by page type (the selected dates and comparison period)', sql: trend }] : []),
     ],
     notes: ['The dbt model DBT.PROD.CONVERSION_BUTTON_CLICKED is not in Sigma, so the page reads its Segment source (a pass-through view: same rows, about a day fresher).'],
   }

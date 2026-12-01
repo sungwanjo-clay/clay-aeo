@@ -12,6 +12,13 @@ import { b, chg, code, driverPara, ratePara, type Block, type Insight, type Item
 import { PAGE_TYPES } from './pageTypes'
 
 type Row = { k: string; b: string; d: string; n: number; a: number; p: number; x: number; c: number; y: number; z: number; q: number; w: number }
+/** croTrendSql packs a day's page types into one row (k 'dayp'); expand to one 'day' row per page type. */
+export function unpackTrend(rows: Row[]): Row[] {
+  return rows.flatMap(r => r.k !== 'dayp' ? [r] : r.d.split('|').filter(Boolean).map(t => {
+    const f = t.split('~'), n = (i: number) => Number(f[i]) || 0
+    return { k: 'day', b: r.b, d: f[0], n: n(1), a: n(2), p: n(3), x: n(4), c: n(5), y: n(6), z: n(7), q: n(8), w: n(9) }
+  }))
+}
 export function parseCroRows(payload: unknown): Row[] {
   const t = payload as { columns: string[]; rows: unknown[][] }
   if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows)) throw new Error('Unexpected Sigma response shape')
@@ -83,7 +90,7 @@ export function buildCro(payload: unknown, trendPayload: unknown | null, dataEnd
     x[r.b as 'cur' | 'prev'] = { clicks: r.n, clickers: r.a }
     cta.set(r.d, x)
   }
-  const days = trendPayload ? parseCroRows(trendPayload).filter(r => r.k === 'day').map(r => ({ day: r.b.slice(0, 10) as ISODate, type: r.d, s: seg(r) })) : null
+  const days = trendPayload ? unpackTrend(parseCroRows(trendPayload)).filter(r => r.k === 'day').map(r => ({ day: r.b.slice(0, 10) as ISODate, type: r.d, s: seg(r) })) : null
   return {
     all: { cur: seg(all.find(r => r.b === 'cur')), prev: seg(all.find(r => r.b === 'prev')) },
     byChannel: cells(rows, 'lx'), byDevice: cells(rows, 'ld'), paths: cells(rows, 'path'), zones: [...zones.values()],
@@ -145,23 +152,31 @@ export function cut(v: CroData, selected: string[] | null): CroCut {
 }
 
 /** Daily (or weekly) series per selected page type. */
-export function trend(v: CroData, types: string[], grain: 'day' | 'week'): { k: string; byType: Record<string, Seg> }[] {
+/**
+ * The daily trend over one date range [from, to] (cut at the last complete day), bucketed by day, Monday-week or
+ * calendar month. Weeks the range or the data cuts short are dropped (a part week would plot as a dip); months are
+ * kept, labelled by their first day.
+ */
+export function trend(v: CroData, types: string[], grain: 'day' | 'week' | 'month', [from, to]: [ISODate, ISODate]): { k: string; byType: Record<string, Seg> }[] {
   if (!v.days) return []
+  const end = to < v.complete ? to : v.complete
   const monday = (d: ISODate) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10) }
+  const key = (d: ISODate) => (grain === 'week' ? monday(d) : grain === 'month' ? `${d.slice(0, 7)}-01` : d)
+  const inR = (d: ISODate) => d >= from && d <= end
   const m = new Map<string, Record<string, Seg>>()
   for (const r of v.days) {
-    if (r.day > v.complete || !types.includes(r.type)) continue
-    const k = grain === 'week' ? monday(r.day) : r.day
-    const g = m.get(k) ?? {}
+    if (!inR(r.day) || !types.includes(r.type)) continue
+    const k = key(r.day), g = m.get(k) ?? {}
     g[r.type] = plus(g[r.type] ?? zero(), r.s)
     m.set(k, g)
   }
-  // Weekly: only whole weeks, so a week cut by the window's start or the data end doesn't plot as a dip.
   const days = new Map<string, Set<string>>()
-  if (grain === 'week') for (const r of v.days) if (r.day <= v.complete) { const k = monday(r.day); (days.get(k) ?? days.set(k, new Set()).get(k)!).add(r.day) }
-  return [...m.entries()].filter(([k]) => grain === 'day' || (days.get(k)?.size ?? 0) === 7)
+  if (grain === 'week') for (const r of v.days) if (inR(r.day)) { const k = key(r.day); (days.get(k) ?? days.set(k, new Set()).get(k)!).add(r.day) }
+  return [...m.entries()].filter(([k]) => grain !== 'week' || (days.get(k)?.size ?? 0) === 7)
     .sort(([a], [c]) => a.localeCompare(c)).map(([k, byType]) => ({ k, byType }))
 }
+/** First day the loaded trend covers (a saved copy may start after the selected range). */
+export const trendStart = (v: CroData) => (v.days?.length ? v.days.reduce((a, r) => (r.day < a ? r.day : a), v.days[0].day) : null)
 
 /** What moved for Conversion (lib/plg/insights.ts rules), for the selection. */
 export function croInsight(c: CroCut): Insight {

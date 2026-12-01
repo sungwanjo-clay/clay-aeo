@@ -87,17 +87,28 @@ export function validate(name: Name, payload: unknown, ranges: string[] = []): V
       break
     }
     case 'crotrend': {
-      if (!need(['k', 'b', 'd', 'n', 'a', 'p', 'x', 'q'])) break
-      nonNum(['n', 'a', 'p', 'x', 'q']); negative(['n', 'a', 'p', 'x', 'q'])
-      const days = new Set(rows.map(r => str(r, 'b').slice(0, 10)))
+      // One row per day with every page type packed in d (k 'dayp'), or the older one row per day × page type.
+      if (!need(['k', 'b', 'd'])) break
+      type T = { b: string; d: string; n: number; a: number; p: number; x: number; q: number; w: number }
+      const packed = rows.some(r => str(r, 'k') === 'dayp')
+      if (!packed && !need(['n', 'a', 'p', 'x', 'q'])) break
+      const R: T[] = packed
+        ? rows.flatMap(r => str(r, 'd').split('|').filter(Boolean).map(t => {
+            const f = t.split('~')
+            return { b: str(r, 'b'), d: f[0], n: Number(f[1]), a: Number(f[2]), p: Number(f[3]), x: Number(f[4]), q: Number(f[8]), w: Number(f[9] ?? 0) }
+          }))
+        : rows.map(r => ({ b: str(r, 'b'), d: str(r, 'd'), n: num(r, 'n'), a: num(r, 'a'), p: num(r, 'p'), x: num(r, 'x'), q: num(r, 'q'), w: num(r, 'w') }))
+      if (R.some(r => [r.n, r.a, r.p, r.x, r.q, r.w].some(x => !Number.isFinite(x)))) problems.push('non-numeric counts')
+      if (R.some(r => [r.n, r.a, r.p, r.x, r.q, r.w].some(x => x < 0))) problems.push('negative counts')
+      const days = new Set(R.map(r => r.b.slice(0, 10)))
       if (days.size < 150) problems.push(`trend covers only ${days.size} days`)
       const hp = new Map<string, number>()
-      for (const r of rows) if (str(r, 'd') === 'Homepage') hp.set(str(r, 'b').slice(0, 10), num(r, 'a'))
+      for (const r of R) if (r.d === 'Homepage') hp.set(r.b.slice(0, 10), r.a)
       const empty = [...days].filter(d => !(hp.get(d)! > 0))
       if (empty.length > 2) problems.push(`days with no new homepage visitors: ${empty.slice(0, 5).join(', ')}`)
-      if (rows.some(r => num(r, 'x') > num(r, 'a'))) problems.push('a day with CTA clickers above new visitors')
-      if (rows.some(r => num(r, 'w') > num(r, 'a'))) problems.push('a day with 1-day workspaces above new visitors')
-      const wsDays = new Set(rows.filter(r => num(r, 'p') > 0).map(r => str(r, 'b').slice(0, 10)))
+      if (R.some(r => r.x > r.a)) problems.push('a day with CTA clickers above new visitors')
+      if (R.some(r => r.w > r.a)) problems.push('a day with 1-day workspaces above new visitors')
+      const wsDays = new Set(R.filter(r => r.p > 0).map(r => r.b.slice(0, 10)))
       if (wsDays.size < days.size - 2) problems.push(`days with no workspaces: ${days.size - wsDays.size}`)
       break
     }

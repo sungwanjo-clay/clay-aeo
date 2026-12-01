@@ -26,7 +26,8 @@
  *   path  d = page type|path          like all: per range, the 40 entry paths with the most new visitors plus each page
  *                                     type's top 10 (any path with a new visitor), so a page-type filter shows its own pages; paths on
  *                                     sites other than clay.com are prefixed with the site (signup:/, university:/…)
- * croTrendSql rows (b = day): k = 'day', d = page type, same columns as all plus w (new visitors whose first session
+ * croTrendSql rows (b = day): k = 'dayp', d = every page type packed (see croTrendSql); unpacked, one row per
+ *                page type with the same columns as all plus w (new visitors whose first session
  *                created a workspace within 24 hours of its start: the attributed first-touch session is that session);
  *                the last 26 weeks to the data end.
  */
@@ -48,7 +49,7 @@ export const CRO = {
    *  under Sigma's 10,000-row limit. */
   topPaths: 40,
   topPathsPerType: 10,
-  /** Days in the daily trend (to the data end). */
+  /** Days in the live daily trend when no range is given (to the data end). */
   trendDays: 182,
   /** Prior-workspace detection widened on this day, shrinking the new-visitor denominator. */
   detectionChange: '2026-09-15' as ISODate,
@@ -164,9 +165,13 @@ FROM neclk JOIN sx ON sx."sid" = neclk."sid" JOIN rng ON sx."day" BETWEEN rng."r
 GROUP BY rng."lbl", neclk."zone", neclk."motion"`
 }
 
-/** Daily new visitors and clicks (by visit day), workspaces (created day) and new customers (first-invoice day) by page type. */
-export function croTrendSql(dataEnd: ISODate): string {
-  const from = addDays(dataEnd, -(CRO.trendDays - 1))
+/**
+ * Daily new visitors and clicks (by visit day), workspaces (created day) and new customers (first-invoice day) by page
+ * type, from `from` to the data end (pass the earliest day the date filter shows, current or comparison period).
+ * One row per day: d packs every page type as "type~n~a~p~x~c~y~z~q~w" joined by "|", so two years (about 730 rows)
+ * stay under Sigma's 10,000-row limit (one row per day × page type would be about 14,000).
+ */
+export function croTrendSql(dataEnd: ISODate, from: ISODate = addDays(dataEnd, -(CRO.trendDays - 1))): string {
   return `WITH ${sessionCtes(from, dataEnd)},
 w1 AS (
   SELECT DISTINCT ty."sid" FROM ty JOIN aw0 ON aw0."sid" = ty."sid"
@@ -179,6 +184,10 @@ ud AS (
   UNION ALL SELECT "cday", "lpt", 0, 0, 1, 0, 0, 0, 0, 0, 0 FROM aw WHERE "cday" BETWEEN ${d(from)} AND ${d(dataEnd)}
   UNION ALL SELECT "iday", "lpt", 0, 0, 0, 0, 0, 0, 0, 1, 0 FROM aw WHERE "iday" BETWEEN ${d(from)} AND ${d(dataEnd)}
 )
-SELECT 'day' AS "k", CAST("day" AS string) AS "b", "lpt" AS "d", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("w") AS "w"
-FROM ud GROUP BY "day", "lpt"`
+dt AS (SELECT "day", "lpt", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("w") AS "w"
+  FROM ud GROUP BY "day", "lpt")
+SELECT 'dayp' AS "k", CAST("day" AS string) AS "b",
+       STRING_AGG("lpt" || '~' || CAST("n" AS string) || '~' || CAST("a" AS string) || '~' || CAST("p" AS string) || '~' || CAST("x" AS string) || '~' || CAST("c" AS string)
+         || '~' || CAST("y" AS string) || '~' || CAST("z" AS string) || '~' || CAST("q" AS string) || '~' || CAST("w" AS string), '|') AS "d"
+FROM dt GROUP BY "day"`
 }

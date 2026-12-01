@@ -15,6 +15,7 @@ import { resolveQuarters } from '@/lib/plg/compute'
 import { DEFAULT_QUARTERS } from '@/lib/plg/config'
 import { buildCro, cut, trend } from '@/lib/plg/cro/compute'
 import { pageTypeOf } from '@/lib/plg/cro/pageTypes'
+import { addDays, mondayOf, type ISODate } from '@/lib/plg/dates'
 import { buildTier4 } from '@/lib/plg/slg/compute'
 import { existsSync } from 'node:fs'
 
@@ -112,7 +113,13 @@ for (const qs of ['', 'preset=last28', 'preset=qtd&compare=previous_year']) {
       // Workspaces come from the attribution model by created day, so they aren't bounded by that day's new visitors.
       checks++; if (v.days.some(d => d.s.clickers > d.s.newVisitors)) { fails++; console.log('FAIL [cro] trend day with CTA clickers above visitors') }
       // Entry pages classify into the same types in TypeScript as in SQL.
-      const tr = trend(v, ['Homepage'], 'day'); checks++; if (!tr.length) { fails++; console.log('FAIL [cro] empty homepage trend') }
+      const tr = trend(v, ['Homepage'], 'day', ['2000-01-01', v.complete]); checks++; if (!tr.length) { fails++; console.log('FAIL [cro] empty homepage trend') }
+      // A range cuts the trend to its days, and the day buckets add up to the weekly ones over whole weeks.
+      const r: [ISODate, ISODate] = [addDays(v.complete, -27), v.complete]
+      const d28 = trend(v, ['Homepage'], 'day', r), w = trend(v, ['Homepage'], 'week', r)
+      checks++; if (d28.some(p => p.k < r[0] || p.k > r[1])) { fails++; console.log('FAIL [cro] trend day outside the range') }
+      const inWeeks = new Set(w.map(p => p.k)), mon = (d: string) => mondayOf(d as ISODate)
+      eq('[cro] weekly trend = sum of its days', sum(w.map(p => p.byType.Homepage?.newVisitors ?? 0)), sum(d28.filter(p => inWeeks.has(mon(p.k))).map(p => p.byType.Homepage?.newVisitors ?? 0)))
     }
     // Only clay.com paths (other sites are prefixed site:path and the old copies didn't prefix, so skip type Other there).
     for (const p of all.paths) { if (p.type && p.type !== 'Other' && p.label.startsWith('/') && !p.label.startsWith('/fr')) { checks++; const t = pageTypeOf('marketing_website', p.label); if (t !== p.type && p.type !== 'Conversion pages' && p.type !== 'Marketplace' && p.type !== 'University' && p.type !== 'Guides') { fails++; console.log(`FAIL [cro] ${p.label}: SQL type ${p.type} vs TS ${t}`) } } }

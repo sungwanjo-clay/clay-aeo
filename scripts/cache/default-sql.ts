@@ -58,8 +58,8 @@ export function defaults(dataEnd: string, ytDir: string) {
     // Not range-dependent: accounts with a Tier 4 touchpoint in the 180 days to dataEnd.
     tier4list: tier4ListSql(dataEnd),
     cro: croSql(ranges, dataEnd),
-    // Not range-dependent: the last 26 weeks to dataEnd.
-    crotrend: croTrendSql(dataEnd),
+    // Every day any preset × comparison shows (like daily), so the Page types chart follows the date filter.
+    crotrend: croTrendSql(dataEnd, savedDailyRange(plans)[0]),
     // Not range-dependent: creator program links per week, Apr 6 (at most 39 weeks back) to dataEnd.
     creators: creatorsSql(dataEnd),
     // Not range-dependent: every day any preset × comparison shows, for the cumulative chart's metric picker.
