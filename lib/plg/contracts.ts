@@ -150,6 +150,16 @@ export function validate(name: Name, payload: unknown, ranges: string[] = []): V
       if (!rows.some(r => str(r, 'k') === 'lx')) problems.push('no page type × channel rows')
       // Workspaces come from the attribution model: every range has some, and most have a first-touch session.
       for (const l of ranges) { const r = all.get(l); if (r && !(num(r, 'p') > 0)) problems.push(`no workspaces for ${l}`) }
+      // Tier 1–3 workspaces are a subset of workspaces (copies before the t column skip this).
+      if (ix('t') >= 0 && rows.some(r => str(r, 'k') !== 'lcp' && num(r, 't') > num(r, 'p'))) problems.push('a row with more Tier 1–3 workspaces than workspaces')
+      // Countries (packed per range × country) add up to each range's new visitors and workspaces.
+      const geo = rows.filter(r => str(r, 'k') === 'lcp')
+      if (geo.length) for (const l of ranges) {
+        const r = all.get(l); if (!r) continue
+        let a = 0, p = 0
+        for (const g of geo) if (str(g, 'b') === l) for (const t of str(g, 'd').split('#')[1]?.split('|') ?? []) { const f = t.split('~'); a += Number(f[2]) || 0; p += Number(f[3]) || 0 }
+        if (a !== num(r, 'a') || p !== num(r, 'p')) problems.push(`countries don't add up for ${l} (new visitors ${a} vs ${num(r, 'a')}, workspaces ${p} vs ${num(r, 'p')})`)
+      }
       break
     }
   }

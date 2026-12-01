@@ -11,13 +11,24 @@ import { addDays, type ISODate } from '../dates'
 import { b, chg, code, driverPara, ratePara, type Block, type Insight, type Item, type Para } from '../insights'
 import { PAGE_TYPES } from './pageTypes'
 
-type Row = { k: string; b: string; d: string; n: number; a: number; p: number; x: number; c: number; y: number; z: number; q: number; w: number }
+type Row = { k: string; b: string; d: string; n: number; a: number; p: number; x: number; c: number; y: number; z: number; q: number; w: number; t: number }
 /** croTrendSql packs a day's page types into one row (k 'dayp'); expand to one 'day' row per page type. */
 export function unpackTrend(rows: Row[]): Row[] {
   return rows.flatMap(r => r.k !== 'dayp' ? [r] : r.d.split('|').filter(Boolean).map(t => {
     const f = t.split('~'), n = (i: number) => Number(f[i]) || 0
-    return { k: 'day', b: r.b, d: f[0], n: n(1), a: n(2), p: n(3), x: n(4), c: n(5), y: n(6), z: n(7), q: n(8), w: n(9) }
+    return { k: 'day', b: r.b, d: f[0], n: n(1), a: n(2), p: n(3), x: n(4), c: n(5), y: n(6), z: n(7), q: n(8), w: n(9), t: 0 }
   }))
+}
+/** croSql packs a range × country's page types into one row (k 'lcp', d "country#packed"); expand to 'lc' rows, d = type|country. */
+export function unpackCountries(rows: Row[]): Row[] {
+  return rows.flatMap(r => {
+    if (r.k !== 'lcp') return [r]
+    const i = r.d.indexOf('#'), geo = r.d.slice(0, i)
+    return r.d.slice(i + 1).split('|').filter(Boolean).map(t => {
+      const f = t.split('~'), n = (j: number) => Number(f[j]) || 0
+      return { k: 'lc', b: r.b, d: `${f[0]}|${geo}`, n: n(1), a: n(2), p: n(3), x: n(4), c: n(5), y: n(6), z: n(7), q: n(8), w: 0, t: n(9) }
+    })
+  })
 }
 export function parseCroRows(payload: unknown): Row[] {
   const t = payload as { columns: string[]; rows: unknown[][] }
@@ -25,20 +36,23 @@ export function parseCroRows(payload: unknown): Row[] {
   const ix = Object.fromEntries(t.columns.map((c, i) => [String(c).toLowerCase(), i]))
   const s = (r: unknown[], c: string) => String(r[ix[c]] ?? '')
   const n = (r: unknown[], c: string) => Number(r[ix[c]] ?? 0) || 0
-  return t.rows.map(r => ({ k: s(r, 'k'), b: s(r, 'b'), d: s(r, 'd'), n: n(r, 'n'), a: n(r, 'a'), p: n(r, 'p'), x: n(r, 'x'), c: n(r, 'c'), y: n(r, 'y'), z: n(r, 'z'), q: n(r, 'q'), w: n(r, 'w') }))
+  return t.rows.map(r => ({ k: s(r, 'k'), b: s(r, 'b'), d: s(r, 'd'), n: n(r, 'n'), a: n(r, 'a'), p: n(r, 'p'), x: n(r, 'x'), c: n(r, 'c'), y: n(r, 'y'), z: n(r, 'z'), q: n(r, 'q'), w: n(r, 'w'), t: n(r, 't') }))
 }
 
 /** One segment's entry funnel for a period. */
 /** customers: of the converted, workspaces that have paid since (first invoice at any time up to now). */
 export type Seg = { entries: number; newVisitors: number; converted: number; customers: number; clickers: number; demo: number; selfServe: number; bots: number
   /** New visitors whose first session created a workspace within 24 h (trend rows only; 0 elsewhere). */
-  w1: number }
-const zero = (): Seg => ({ entries: 0, newVisitors: 0, converted: 0, customers: 0, clickers: 0, demo: 0, selfServe: 0, bots: 0, w1: 0 })
-const seg = (r?: Row): Seg => ({ entries: r?.n ?? 0, newVisitors: r?.a ?? 0, converted: r?.p ?? 0, customers: r?.q ?? 0, clickers: r?.x ?? 0, demo: r?.c ?? 0, selfServe: r?.z ?? 0, bots: r?.y ?? 0, w1: r?.w ?? 0 })
+  w1: number
+  /** Of `converted`, workspaces on a non-personal domain whose Salesforce account is Tier 1–3. */
+  tier13: number }
+const zero = (): Seg => ({ entries: 0, newVisitors: 0, converted: 0, customers: 0, clickers: 0, demo: 0, selfServe: 0, bots: 0, w1: 0, tier13: 0 })
+const seg = (r?: Row): Seg => ({ entries: r?.n ?? 0, newVisitors: r?.a ?? 0, converted: r?.p ?? 0, customers: r?.q ?? 0, clickers: r?.x ?? 0, demo: r?.c ?? 0, selfServe: r?.z ?? 0, bots: r?.y ?? 0, w1: r?.w ?? 0, tier13: r?.t ?? 0 })
 const plus = (a: Seg, x: Seg): Seg => ({ entries: a.entries + x.entries, newVisitors: a.newVisitors + x.newVisitors, converted: a.converted + x.converted,
-  customers: a.customers + x.customers, clickers: a.clickers + x.clickers, demo: a.demo + x.demo, selfServe: a.selfServe + x.selfServe, bots: a.bots + x.bots, w1: a.w1 + x.w1 })
+  customers: a.customers + x.customers, clickers: a.clickers + x.clickers, demo: a.demo + x.demo, selfServe: a.selfServe + x.selfServe, bots: a.bots + x.bots, w1: a.w1 + x.w1, tier13: a.tier13 + x.tier13 })
 export const rate = (n: number, d: number) => (d > 0 ? n / d : null)
 export const convRate = (s: Seg) => rate(s.converted, s.newVisitors)
+export const tierShare = (s: Seg) => rate(s.tier13, s.converted)
 export const conv1d = (s: Seg) => rate(s.w1, s.newVisitors)
 export const ctr = (s: Seg) => rate(s.clickers, s.newVisitors)
 export const demoShare = (s: Seg) => rate(s.demo, s.demo + s.selfServe)
@@ -54,6 +68,8 @@ export type DayRow = { day: ISODate; type: string; s: Seg }
 export type CroData = {
   all: { cur: Seg; prev: Seg }
   byChannel: Cell[]; byDevice: Cell[]; paths: Cell[]; zones: Click[]
+  /** By IP country (top countries per range, the rest 'Other'); empty in copies saved before it existed. */
+  byCountry: Cell[]
   /** Zone × motion, all page types (motion isn't kept by page type). */
   cta: { zone: string; motion: string; cur: { clicks: number; clickers: number }; prev: { clicks: number; clickers: number } }[]
   /** Daily trend by page type (separate query; null until it loads). */
@@ -74,7 +90,7 @@ function cells(rows: Row[], k: string): Cell[] {
 }
 
 export function buildCro(payload: unknown, trendPayload: unknown | null, dataEnd: ISODate): CroData {
-  const rows = parseCroRows(payload)
+  const rows = unpackCountries(parseCroRows(payload))
   const all = rows.filter(r => r.k === 'all')
   const zones = new Map<string, Click>()
   for (const r of rows.filter(r => r.k === 'lz' && (r.b === 'cur' || r.b === 'prev'))) {
@@ -93,7 +109,7 @@ export function buildCro(payload: unknown, trendPayload: unknown | null, dataEnd
   const days = trendPayload ? unpackTrend(parseCroRows(trendPayload)).filter(r => r.k === 'day').map(r => ({ day: r.b.slice(0, 10) as ISODate, type: r.d, s: seg(r) })) : null
   return {
     all: { cur: seg(all.find(r => r.b === 'cur')), prev: seg(all.find(r => r.b === 'prev')) },
-    byChannel: cells(rows, 'lx'), byDevice: cells(rows, 'ld'), paths: cells(rows, 'path'), zones: [...zones.values()],
+    byChannel: cells(rows, 'lx'), byDevice: cells(rows, 'ld'), byCountry: cells(rows, 'lc'), paths: cells(rows, 'path'), zones: [...zones.values()],
     cta: [...cta.values()].sort((a, c) => c.cur.clicks - a.cur.clicks),
     days, complete: addDays(dataEnd, -1),
   }
@@ -127,7 +143,7 @@ function rollup(cs: Cell[], types: Set<string> | null, label = (k: string) => k)
 /** The section's numbers for a page-type selection (null = all page types). */
 export type CroCut = {
   total: { cur: Seg; prev: Seg }
-  landing: SegRow[]; channels: SegRow[]; devices: SegRow[]; paths: SegRow[]
+  landing: SegRow[]; channels: SegRow[]; devices: SegRow[]; countries: SegRow[]; paths: SegRow[]
   zones: { zone: string; cur: { clicks: number; clickers: number }; prev: { clicks: number; clickers: number }; ss: number | null; demo: number | null }[]
 }
 export function cut(v: CroData, selected: string[] | null): CroCut {
@@ -136,7 +152,7 @@ export function cut(v: CroData, selected: string[] | null): CroCut {
   const landing = rollup(v.byChannel.map(c => ({ ...c, key: c.type })), null)
   const order = new Map(PAGE_TYPES.map((t, i) => [t, i]))
   landing.sort((a, c) => c.cur.newVisitors - a.cur.newVisitors || (order.get(a.id as never) ?? 99) - (order.get(c.id as never) ?? 99))
-  const channels = rollup(v.byChannel, types), devices = rollup(v.byDevice, types)
+  const channels = rollup(v.byChannel, types), devices = rollup(v.byDevice, types), countries = rollup(v.byCountry, types)
   const total = types ? channels.reduce((a, r) => ({ cur: plus(a.cur, r.cur), prev: plus(a.prev, r.prev) }), { cur: zero(), prev: zero() }) : v.all
   const zm = new Map<string, CroCut['zones'][number]>()
   for (const z of v.zones) {
@@ -148,7 +164,7 @@ export function cut(v: CroData, selected: string[] | null): CroCut {
   if (!types) for (const c of v.cta) { const x = zm.get(c.zone); if (x) { if (c.motion === 'demo') x.demo! += c.cur.clicks; else if (c.motion === 'self_serve') x.ss! += c.cur.clicks } }
   const paths = v.paths.filter(p => !types || types.has(p.type)).map(p => ({ id: `${p.type}|${p.key}`, label: pathLabel(p.type, p.key), type: p.type, cur: p.cur, prev: p.prev }))
     .sort((a, c) => c.cur.newVisitors - a.cur.newVisitors)
-  return { total, landing, channels, devices, paths, zones: [...zm.values()].sort((a, c) => c.cur.clicks - a.cur.clicks) }
+  return { total, landing, channels, devices, countries, paths, zones: [...zm.values()].sort((a, c) => c.cur.clicks - a.cur.clicks) }
 }
 
 /** Daily (or weekly) series per selected page type. */

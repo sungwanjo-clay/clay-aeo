@@ -17,8 +17,9 @@
  * New visitors are counted by first-visit date and workspaces by created date, so "workspaces per new visitor" compares
  * the same period's two counts, not one cohort's journey.
  *
- * croSql rows (b = range label "<start>~<end>"): k, b, d, n, a, p, x, c, y, z, q
+ * croSql rows (b = range label "<start>~<end>"): k, b, d, n, a, p, x, c, y, z, q, t
  *   all   d = ''                      n entry sessions (bots included), a new visitors, p workspaces, q new customers,
+ *                                     t Tier 1–3 workspaces (non-personal domain whose Salesforce account is Tier 1–3),
  *   lx    d = page type|channel       x CTA clickers within 1 day, c demo clickers, z self-serve clickers, y likely bots
  *   ld    d = page type|device        (channel and device are the session's; 'No session' without one)
  *   lz    d = page type|zone          n clicks, a clickers (motion split only in cta)
@@ -26,6 +27,10 @@
  *   path  d = page type|path          like all: per range, the 40 entry paths with the most new visitors plus each page
  *                                     type's top 10 (any path with a new visitor), so a page-type filter shows its own pages; paths on
  *                                     sites other than clay.com are prefixed with the site (signup:/, university:/…)
+ *   lcp   d = country#packed          one row per range × country (the top CRO.topCountries by new visitors +
+ *                                     workspaces, the rest "Other"): every page type packed "type~n~a~p~x~c~y~z~q~t"
+ *                                     joined by "|". Country is the IP country (MARKETING_IP_CRAWLER_CLASSIFICATION) of
+ *                                     the visitor's first session, or of a workspace's attributed session.
  * croTrendSql rows (b = day): k = 'dayp', d = every page type packed (see croTrendSql); unpacked, one row per
  *                page type with the same columns as all plus w (new visitors whose first session
  *                created a workspace within 24 hours of its start: the attributed first-touch session is that session);
@@ -40,6 +45,8 @@ export const CRO_TABLES = {
   blended: 'b9625c73-5094-4b94-9c0f-034c5efccbd4',   // DBT.PROD.FCT_PLG_WORKSPACE_BLENDED_ATTRIBUTION
   clicks: '97cf52d9-8523-4af4-a02e-b8e8d8019b28',    // SEGMENT.MARKETING_WEBSITE.CONVERSION_BUTTON_CLICKED (source of DBT.PROD.CONVERSION_BUTTON_CLICKED)
   sessions: 'cf3c596b-2dde-415a-b248-efda79af9fa3',  // DBT.PROD.MARKETING_WEBSITE_SESSIONS
+  customers: '7821001c-903e-47e1-9f1d-a03f2a5ca9ae', // DBT.PROD.CUSTOMERS (workspace → email domain, personal or not)
+  account: 'e6443e27-6d72-4dd5-b511-94aba9cab915',   // SALESFORCE.ACCOUNT (domain → sales tier)
 }
 const t = (id: string) => `"connection"."${id}"`
 const d = (x: ISODate) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(x)) throw new Error(`bad date ${x}`); return `DATE '${x}'` }
@@ -49,6 +56,8 @@ export const CRO = {
    *  under Sigma's 10,000-row limit. */
   topPaths: 40,
   topPathsPerType: 10,
+  /** Countries kept per date range in the by-country table (by new visitors + workspaces); the rest are "Other". */
+  topCountries: 12,
   /** Days in the live daily trend when no range is given (to the data end). */
   trendDays: 182,
   /** Prior-workspace detection widened on this day, shrinking the new-visitor denominator. */
@@ -88,7 +97,8 @@ function sessionCtes(from: ISODate, to: ISODate): string {
          s."SITE" AS "site", ${hostSql('s."URL"')} AS "host", ${pathExpr('s."PATH"')} AS "p",
          COALESCE(NULLIF(s."CHANNEL", ''), 'Unknown') AS "ch", ${deviceCase('s."PLATFORM"')} AS "dev",
          CASE WHEN s."WORKSPACE_STATUS" = 'no existing workspace' AND NOT ${bot('c."BINARY_BOT_EXCLUSION"', 's."USER_ID"')} THEN 1 ELSE 0 END AS "isnew",
-         CASE WHEN ${bot('c."BINARY_BOT_EXCLUSION"', 's."USER_ID"')} THEN 1 ELSE 0 END AS "bot"
+         CASE WHEN ${bot('c."BINARY_BOT_EXCLUSION"', 's."USER_ID"')} THEN 1 ELSE 0 END AS "bot",
+         COALESCE(NULLIF(c."IP_COUNTRY", ''), 'Unknown') AS "geo"
   FROM ${t(CRO_TABLES.sessions)} s LEFT JOIN ${t(CRO_TABLES.crawler)} c ON c."IP_ADDRESS" = s."IP_ADDRESS"
   WHERE CAST(s."SESSION_START_UTC" AS date) >= ${d(from)} AND CAST(s."SESSION_START_UTC" AS date) <= ${d(to)} AND s."SESSION_ASC_RANKER" = 1
 ),
@@ -102,12 +112,12 @@ neclk AS (
 ),
 nesk AS (SELECT "sid", MAX(CASE WHEN "motion" = 'demo' THEN 1 ELSE 0 END) AS "dm", MAX(CASE WHEN "motion" = 'self_serve' THEN 1 ELSE 0 END) AS "ss" FROM neclk GROUP BY "sid"),
 sx AS (
-  SELECT ty."sid", ty."day", ty."lpt", ty."ch", ty."dev", ${label('ty."site"', 'ty."p"')} AS "p", ty."isnew", ty."bot",
+  SELECT ty."sid", ty."day", ty."lpt", ty."ch", ty."dev", ty."geo", ${label('ty."site"', 'ty."p"')} AS "p", ty."isnew", ty."bot",
          CASE WHEN nesk."sid" IS NULL THEN 0 ELSE 1 END AS "ck", COALESCE(nesk."dm", 0) AS "dm", COALESCE(nesk."ss", 0) AS "ss"
   FROM ty LEFT JOIN nesk ON nesk."sid" = ty."sid"
 ),
 aw0 AS (
-  SELECT b."SESSION_ID" AS "sid", CAST(b."WORKSPACE_CREATED_AT_UTC" AS date) AS "cday", b."WORKSPACE_CREATED_AT_UTC" AS "cts",
+  SELECT b."SESSION_ID" AS "sid", b."WORKSPACE_ID" AS "wid", CAST(b."WORKSPACE_CREATED_AT_UTC" AS date) AS "cday", b."WORKSPACE_CREATED_AT_UTC" AS "cts",
          CASE WHEN b."BINARY_CONVERTED_CUSTOMER" = 1 THEN CAST(b."FIRST_INVOICE_UTC" AS date) END AS "iday"
   FROM ${t(CRO_TABLES.blended)} b
   WHERE b."ATTRIBUTION_WINDOW" = 'unbounded' AND b."ATTRIBUTION_TYPE" = 'first_touch'
@@ -116,11 +126,18 @@ aw0 AS (
 ),
 aw1 AS (
   SELECT aw0.*, s."SITE" AS "site", ${hostSql('s."URL"')} AS "host", ${pathExpr('s."PATH"')} AS "p",
-         COALESCE(NULLIF(s."CHANNEL", ''), 'Unknown') AS "ch", ${deviceCase('s."PLATFORM"')} AS "dev", s."SESSION_ID" AS "found"
+         COALESCE(NULLIF(s."CHANNEL", ''), 'Unknown') AS "ch", ${deviceCase('s."PLATFORM"')} AS "dev", s."SESSION_ID" AS "found",
+         COALESCE(NULLIF(ip."IP_COUNTRY", ''), 'Unknown') AS "geo",
+         CASE WHEN COALESCE(cu."seg", '') <> 'personal' AND ac."tier" IN ('Tier 1', 'Tier 2', 'Tier 3') THEN 1 ELSE 0 END AS "t"
   FROM aw0 LEFT JOIN ${t(CRO_TABLES.sessions)} s ON s."SESSION_ID" = aw0."sid"
+  LEFT JOIN ${t(CRO_TABLES.crawler)} ip ON ip."IP_ADDRESS" = s."IP_ADDRESS"
+  LEFT JOIN (SELECT "WORKSPACE_ID" AS "wid", MIN(LOWER("DOMAIN")) AS "dom", MIN("CUSTOMER_DOMAIN_SEGMENT") AS "seg"
+             FROM ${t(CRO_TABLES.customers)} GROUP BY "WORKSPACE_ID") cu ON cu."wid" = aw0."wid"
+  LEFT JOIN (SELECT LOWER("DOMAIN_C") AS "dom", MIN("SALES_TIER_C") AS "tier" FROM ${t(CRO_TABLES.account)}
+             WHERE "IS_DELETED" = false AND "DOMAIN_C" IS NOT NULL AND "SALES_TIER_C" IS NOT NULL GROUP BY LOWER("DOMAIN_C")) ac ON ac."dom" = cu."dom"
 ),
 aw AS (
-  SELECT "cday", "iday",
+  SELECT "cday", "iday", "t", CASE WHEN "found" IS NULL THEN 'Unknown' ELSE "geo" END AS "geo",
          CASE WHEN "found" IS NULL THEN 'No attributed session' ELSE ${pageTypeSql('"site"', '"p"', '"host"')} END AS "lpt",
          CASE WHEN "found" IS NULL THEN 'No session' ELSE "ch" END AS "ch", CASE WHEN "found" IS NULL THEN 'Unknown' ELSE "dev" END AS "dev",
          CASE WHEN "found" IS NULL THEN '(no session)' ELSE ${label('"site"', '"p"')} END AS "p"
@@ -129,14 +146,16 @@ aw AS (
 }
 /** Both populations in one fact table per range, so every key comes out as one row. */
 const unified = `u AS (
-  SELECT sf."b", sf."lpt", sf."ch", sf."dev", sf."p", 1 AS "n", sf."isnew" AS "a", 0 AS "ws", sf."ck" AS "x", sf."dm" AS "c", sf."bot" AS "y", sf."ss" AS "z", 0 AS "cu" FROM sf
+  SELECT sf."b", sf."lpt", sf."ch", sf."dev", sf."p", 1 AS "n", sf."isnew" AS "a", 0 AS "ws", sf."ck" AS "x", sf."dm" AS "c", sf."bot" AS "y", sf."ss" AS "z", 0 AS "cu",
+         sf."geo", 0 AS "t" FROM sf
   UNION ALL
   SELECT rng."lbl", aw."lpt", aw."ch", aw."dev", aw."p", 0, 0,
          CASE WHEN aw."cday" BETWEEN rng."rs" AND rng."re" THEN 1 ELSE 0 END, 0, 0, 0, 0,
-         CASE WHEN aw."iday" BETWEEN rng."rs" AND rng."re" THEN 1 ELSE 0 END
+         CASE WHEN aw."iday" BETWEEN rng."rs" AND rng."re" THEN 1 ELSE 0 END,
+         aw."geo", CASE WHEN aw."cday" BETWEEN rng."rs" AND rng."re" THEN aw."t" ELSE 0 END
   FROM aw JOIN rng ON aw."cday" BETWEEN rng."rs" AND rng."re" OR aw."iday" BETWEEN rng."rs" AND rng."re"
 )`
-const M = `SUM("n"), SUM("a"), SUM("ws"), SUM("x"), SUM("c"), SUM("y"), SUM("z"), SUM("cu")`
+const M = `SUM("n"), SUM("a"), SUM("ws"), SUM("x"), SUM("c"), SUM("y"), SUM("z"), SUM("cu"), SUM("t")`
 
 export function croSql(ranges: readonly (readonly [ISODate, ISODate])[], dataEnd: ISODate): string {
   const from = [...ranges.map(r => r[0])].sort()[0]
@@ -144,25 +163,36 @@ export function croSql(ranges: readonly (readonly [ISODate, ISODate])[], dataEnd
 ${sessionCtes(from, dataEnd)},
 sf AS (SELECT rng."lbl" AS "b", sx.* FROM sx JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"),
 ${unified},
-pa AS (SELECT "b", "lpt", "p", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "pp", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q" FROM u GROUP BY "b", "lpt", "p"),
+pa AS (SELECT "b", "lpt", "p", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "pp", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("t") AS "t" FROM u GROUP BY "b", "lpt", "p"),
 pth AS (SELECT pa.*, ROW_NUMBER() OVER (PARTITION BY "b" ORDER BY "a" DESC, "p") AS "rk",
-            ROW_NUMBER() OVER (PARTITION BY "b", "lpt" ORDER BY "a" DESC, "p") AS "rkt" FROM pa WHERE "a" >= 1)
-SELECT 'all' AS "k", "b", '' AS "d", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q"
+            ROW_NUMBER() OVER (PARTITION BY "b", "lpt" ORDER BY "a" DESC, "p") AS "rkt" FROM pa WHERE "a" >= 1),
+g0 AS (SELECT "b", "geo", SUM("a") + SUM("ws") AS "s" FROM u GROUP BY "b", "geo"),
+gr AS (SELECT g0.*, ROW_NUMBER() OVER (PARTITION BY "b" ORDER BY "s" DESC, "geo") AS "rk" FROM g0),
+gt AS (SELECT u."b", CASE WHEN gr."rk" <= ${CRO.topCountries} THEN u."geo" ELSE 'Other' END AS "g", u."lpt",
+              SUM(u."n") AS "n", SUM(u."a") AS "a", SUM(u."ws") AS "ws", SUM(u."x") AS "x", SUM(u."c") AS "c", SUM(u."y") AS "y", SUM(u."z") AS "z", SUM(u."cu") AS "cu", SUM(u."t") AS "t"
+       FROM u JOIN gr ON gr."b" = u."b" AND gr."geo" = u."geo"
+       GROUP BY u."b", CASE WHEN gr."rk" <= ${CRO.topCountries} THEN u."geo" ELSE 'Other' END, u."lpt")
+SELECT 'all' AS "k", "b", '' AS "d", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("t") AS "t"
 FROM u GROUP BY "b"
 UNION ALL
 SELECT 'lx', "b", "lpt" || '|' || "ch", ${M} FROM u GROUP BY "b", "lpt", "ch"
 UNION ALL
 SELECT 'ld', "b", "lpt" || '|' || "dev", ${M} FROM u GROUP BY "b", "lpt", "dev"
 UNION ALL
-SELECT 'path', "b", "lpt" || '|' || "p", "n", "a", "pp", "x", "c", "y", "z", "q" FROM pth WHERE "rk" <= ${CRO.topPaths} OR "rkt" <= ${CRO.topPathsPerType}
+SELECT 'path', "b", "lpt" || '|' || "p", "n", "a", "pp", "x", "c", "y", "z", "q", "t" FROM pth WHERE "rk" <= ${CRO.topPaths} OR "rkt" <= ${CRO.topPathsPerType}
 UNION ALL
-SELECT 'lz', rng."lbl", sx."lpt" || '|' || neclk."zone", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0
+SELECT 'lz', rng."lbl", sx."lpt" || '|' || neclk."zone", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0, 0
 FROM neclk JOIN sx ON sx."sid" = neclk."sid" JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"
 GROUP BY rng."lbl", sx."lpt", neclk."zone"
 UNION ALL
-SELECT 'cta', rng."lbl", neclk."zone" || '|' || neclk."motion", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0
+SELECT 'cta', rng."lbl", neclk."zone" || '|' || neclk."motion", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0, 0
 FROM neclk JOIN sx ON sx."sid" = neclk."sid" JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"
-GROUP BY rng."lbl", neclk."zone", neclk."motion"`
+GROUP BY rng."lbl", neclk."zone", neclk."motion"
+UNION ALL
+SELECT 'lcp', "b", "g" || '#' || STRING_AGG("lpt" || '~' || CAST("n" AS string) || '~' || CAST("a" AS string) || '~' || CAST("ws" AS string) || '~' || CAST("x" AS string)
+         || '~' || CAST("c" AS string) || '~' || CAST("y" AS string) || '~' || CAST("z" AS string) || '~' || CAST("cu" AS string) || '~' || CAST("t" AS string), '|'),
+       0, 0, 0, 0, 0, 0, 0, 0, 0
+FROM gt GROUP BY "b", "g"`
 }
 
 /**

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { CRO } from '@/lib/plg/cro/sql'
 import { PAGE_TYPES } from '@/lib/plg/cro/pageTypes'
-import { ZONE_LABEL, botShare, convRate, conv1d, croInsight, ctr, cut, demoShare, rate, trend, trendStart, type CroCut, type CroData, type Seg, type SegRow } from '@/lib/plg/cro/compute'
+import { ZONE_LABEL, botShare, convRate, conv1d, croInsight, ctr, cut, demoShare, rate, tierShare, trend, trendStart, type CroCut, type CroData, type Seg, type SegRow } from '@/lib/plg/cro/compute'
 import { mondayOf, type ISODate } from '@/lib/plg/dates'
 import WhatMoved from '../WhatMoved'
 import SectionBar, { Chip, MultiSelect } from '../SectionBar'
@@ -38,12 +38,14 @@ const ppLine = (c: number | null, p: number | null) => <><PP c={c} p={p} /> <spa
 /** Conversion deep dive: every table, chart and tile follows the page-type filter in the section's sticky bar. */
 export default function CroView({ v, loading, range = null, grain = 'week' }: { v: CroData; loading?: boolean; range?: Ranges | null; grain?: Grain }) {
   const [types, setTypes] = useState<string[]>([])
+  const [geo, setGeo] = useState<'device' | 'country'>('device')
   const toggle = (t: string) => setTypes(x => (x.includes(t) ? x.filter(y => y !== t) : [...x, t]))
   const base = useMemo(() => cut(v, []), [v])
   const c = useMemo(() => (types.length ? cut(v, types) : base), [v, types, base])
   const insight = useMemo(() => croInsight(c), [c])
   const { cur, prev } = c.total
   const counts = new Map(base.landing.map(r => [r.id, r.cur.newVisitors]))
+  const tierReady = v.all.cur.tier13 + v.all.prev.tier13 > 0
   const scope = types.length ? (types.length <= 3 ? types.join(' + ') : `${types.length} page types`) : 'All pages'
   return (
     <div className="flex flex-col gap-6 sm:gap-8 transition-opacity" style={{ opacity: loading ? 0.55 : 1 }} aria-busy={loading}>
@@ -83,29 +85,41 @@ export default function CroView({ v, loading, range = null, grain = 'week' }: { 
       <Trend v={v} types={types.length ? types.slice(0, 6) : DEFAULT_TREND} defaulted={!types.length} more={types.length > 6} range={range} grain={grain} />
 
       <SegTable title="By page type" sub="Where new visitors first land. Click a row to add it to the filter." rows={base.landing} total={base.total}
-        selected={types} onPick={toggle} />
+        selected={types} onPick={toggle} tierReady={tierReady} />
 
       <div className="grid gap-6 sm:gap-8 grid-cols-1 2xl:grid-cols-2">
-        <SegTable title="By channel" sub={`Channel of the first session · ${scope}.`} rows={c.channels} compact />
-        <SegTable title="By device" sub={`Operating system of the first session · ${scope}.`} rows={c.devices} compact />
+        <SegTable title="By channel" sub={`Channel of the first session · ${scope}.`} rows={c.channels} compact tierReady={tierReady} />
+        <SegTable title={geo === 'device' ? 'By device' : 'By country'} labelHead={geo === 'device' ? 'Device' : 'Country'} compact tierReady={tierReady}
+          sub={geo === 'device' ? `Operating system of the first session · ${scope}.`
+            : `IP country of the first session (workspaces: of their attributed session); each period’s top ${CRO.topCountries}, the rest in Other · ${scope}.`}
+          rows={geo === 'device' ? c.devices : c.countries}
+          emptyText={geo === 'country' && !v.byCountry.length ? 'Countries arrive with the next daily refresh (this saved copy predates them), or connect Clay Sigma to load them now.' : undefined}
+          switcher={<Segmented ariaLabel="Breakdown" value={geo} onChange={setGeo} options={[{ id: 'device', label: 'Device' }, { id: 'country', label: 'Country' }]} />} />
       </div>
 
-      <SegTable title="Top entry pages" sub={`The 40 entry pages with the most new visitors in each period, plus each page type’s top 10 · ${scope}. Use it to find pages that bring traffic but don’t convert.`} rows={c.paths} paths />
+      <SegTable title="Top entry pages" sub={`The 40 entry pages with the most new visitors in each period, plus each page type’s top 10 · ${scope}. Use it to find pages that bring traffic but don’t convert; sort by Tier 1–3 share for the pages that convert high-quality signups.`} rows={c.paths} paths tierReady={tierReady} />
 
       <CtaZones c={c} filtered={types.length > 0} scope={scope} />
     </div>
   )
 }
 
-type SortKey = 'label' | 'visitors' | 'visD' | 'ws' | 'wsD' | 'cust' | 'custD' | 'conv' | 'convD' | 'ctr' | 'demo'
+type SortKey = 'label' | 'visitors' | 'visD' | 'ws' | 'wsD' | 'cust' | 'custD' | 'conv' | 'convD' | 'tier' | 'ctr' | 'demo'
 /** Change vs the period before, as a sortable value (null when there's nothing to compare against). */
 const chgOf = (c: number, p: number) => rel(c, p)
 function Chg({ c, p }: { c: number; p: number }) {
   const r = chgOf(c, p)
   return r == null ? <span style={{ color: T.faint }}>–</span> : <span style={{ ...mono, color: deltaColor(r) }}>{fmtPctSigned(r, 0)}</span>
 }
-function SegTable({ title, sub, rows, total, compact, paths, selected, onPick }: {
+function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, tierReady = true, switcher, labelHead, emptyText }: {
   title: string; sub: string; rows: SegRow[]; total?: { cur: Seg; prev: Seg }; compact?: boolean; paths?: boolean; selected?: string[]; onPick?: (id: string) => void
+  /** Tier 1–3 counts are in this copy (older saved copies predate them). */
+  tierReady?: boolean
+  /** Rendered beside the title (e.g. a Device | Country switch). */
+  switcher?: React.ReactNode
+  /** Column header for the label column (defaults to the title without "By "). */
+  labelHead?: string
+  emptyText?: string
 }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'visitors', dir: -1 })
   const [all, setAll] = useState(false)
@@ -121,6 +135,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick }:
       case 'custD': return chgOf(r.cur.customers, r.prev.customers)
       case 'conv': return convRate(r.cur)
       case 'convD': { const a = convRate(r.cur), b = convRate(r.prev); return a == null || b == null ? null : a - b }
+      case 'tier': return tierReady ? tierShare(r.cur) : null
       case 'ctr': return ctr(r.cur)
       case 'demo': return demoShare(r.cur)
     }
@@ -138,12 +153,15 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick }:
   const cell = { ...mono }
   return (
     <Card className="p-5 sm:p-8 flex flex-col gap-4">
-      <div className="flex flex-col gap-1"><H2>{title}</H2><p className="text-[15px]" style={{ color: T.muted }}>{sub}</p></div>
-      {!rows.length ? <p className="text-[15px]" style={{ color: T.muted }}>No new visitors for this selection.</p> :
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1"><H2>{title}</H2><p className="text-[15px]" style={{ color: T.muted }}>{sub}</p></div>
+        {switcher}
+      </div>
+      {!rows.length ? <p className="text-[15px]" style={{ color: T.muted }}>{emptyText ?? 'No new visitors for this selection.'}</p> :
       <div className={`overflow-auto rounded-xl ${paths ? 'max-h-[620px]' : ''}`} style={{ border: `1px solid ${T.border}` }}>
         <table className={`w-full ${compact ? 'min-w-[980px]' : 'min-w-[1180px]'} text-[14px]`} style={{ color: T.ink }}>
           <thead><tr style={head}>
-            {S('label', paths ? 'Entry page' : title.replace('By ', ''), false)}
+            {S('label', paths ? 'Entry page' : labelHead ?? title.replace('By ', ''), false)}
             {paths && <th className={`${th} text-left sticky top-0`} style={{ background: '#fff' }}>Type</th>}
             {S('visitors', 'New visitors')}
             {S('visD', 'Δ', true, 'New visitors: change vs the period before')}
@@ -154,6 +172,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick }:
             {S('custD', 'Δ', true, 'New customers: change vs the period before')}
             {S('conv', 'WS / visitor', true, 'Workspaces ÷ new visitors, both in the period')}
             {S('convD', 'Δ', true, 'Change in workspaces per new visitor vs the period before, in percentage points')}
+            {S('tier', 'Tier 1–3 share', true, tierReady ? 'Of these workspaces, the share on a non-personal email domain whose Salesforce account is Tier 1, 2 or 3. Sort by it to find pages that convert high-quality signups.' : 'Arrives with the next daily refresh (this saved copy predates it).')}
             {S('ctr', 'CTA CTR')}
             {!compact && S('demo', 'Demo share')}
           </tr></thead>
@@ -175,6 +194,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick }:
                   <td className={num}><Chg c={r.cur.customers} p={r.prev.customers} /></td>
                   <td className={num} style={cell}>{fmtPct(convRate(r.cur), 1)}</td>
                   <td className={num}><PP c={convRate(r.cur)} p={convRate(r.prev)} /></td>
+                  <td className={num} style={cell} title={tierReady ? `${fmtInt(r.cur.tier13)} of ${fmtInt(r.cur.converted)} workspaces` : undefined}>{tierReady ? fmtPct(tierShare(r.cur), 0) : '–'}</td>
                   <td className={num} style={cell}>{fmtPct(ctr(r.cur), 1)}</td>
                   {!compact && <td className={num} style={cell}>{fmtPct(demoShare(r.cur), 0)}</td>}
                 </tr>
@@ -192,6 +212,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick }:
                 <td className={num}><Chg c={total.cur.customers} p={total.prev.customers} /></td>
                 <td className={num} style={cell}>{fmtPct(convRate(total.cur), 1)}</td>
                 <td className={num}><PP c={convRate(total.cur)} p={convRate(total.prev)} /></td>
+                <td className={num} style={cell}>{tierReady ? fmtPct(tierShare(total.cur), 0) : '–'}</td>
                 <td className={num} style={cell}>{fmtPct(ctr(total.cur), 1)}</td>
                 <td className={num} style={cell}>{fmtPct(demoShare(total.cur), 0)}</td>
               </tr>
