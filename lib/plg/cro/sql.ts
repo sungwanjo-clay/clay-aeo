@@ -213,7 +213,7 @@ ud AS (
   FROM sx LEFT JOIN w1 ON w1."sid" = sx."sid"
   UNION ALL SELECT "cday", "lpt", 0, 0, 1, 0, 0, 0, 0, 0, 0 FROM aw WHERE "cday" BETWEEN ${d(from)} AND ${d(dataEnd)}
   UNION ALL SELECT "iday", "lpt", 0, 0, 0, 0, 0, 0, 0, 1, 0 FROM aw WHERE "iday" BETWEEN ${d(from)} AND ${d(dataEnd)}
-)
+),
 dt AS (SELECT "day", "lpt", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("w") AS "w"
   FROM ud GROUP BY "day", "lpt")
 SELECT 'dayp' AS "k", CAST("day" AS string) AS "b",
