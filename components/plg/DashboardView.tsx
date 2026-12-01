@@ -14,7 +14,7 @@ import { workspacesInsight } from '@/lib/plg/workspacesInsight'
 import { Eyebrow, Pill, Segmented, T } from './ui'
 import StickyFilters from './StickyFilters'
 import Boundary from './Boundary'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DailySeries } from '@/lib/plg/daily'
 
 export type DashboardTab = 'workspaces' | 'social' | 'startup' | 'portfolio' | 'insights' | 'aeo'
@@ -100,18 +100,58 @@ function ProgramToggle({ value, onChange }: { value: 'startup' | 'portfolio'; on
 export type Health = { version: 1; checkedAt: string; status: 'ok' | 'warn' | 'alert'; problems: { id: string; level: 'alert' | 'warn'; detail: string }[] }
 
 /** Shown on every tab when the daily check found a problem, or when the check itself hasn't run for two days. */
+/** What each health problem means for a reader, and who fixes it. Keyed by problem id prefix. */
+const HEALTH_HINT: [RegExp, string][] = [
+  [/^cache_/, 'Saved views may be stale until the nightly refresh reruns.'],
+  [/^portfolio|^source_/, 'VC and Partners numbers may be incomplete.'],
+  [/^aeo_/, 'AI visibility counts for the latest week may be low; rates are still comparable.'],
+  [/^creators_|^scan_/, 'Content insights may be missing new creators or videos. Other tabs are unaffected.'],
+  [/^yt_/, 'Content insights video stats may be stale.'],
+]
+const hint = (id: string) => HEALTH_HINT.find(([re]) => re.test(id))?.[1]
+const DISMISS_KEY = 'plg.health.dismissed'
+
+/**
+ * Daily data check verdict. Red ("Problem") = a number on the page may be wrong; amber ("Heads-up") = a minor gap,
+ * numbers are fine to use. Either can be hidden per viewer: a heads-up stays hidden until the set of problems changes,
+ * a problem comes back with the next daily check.
+ */
 function HealthBanner({ h }: { h: Health | null | undefined }) {
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  useEffect(() => { try { setDismissed(localStorage.getItem(DISMISS_KEY)) } catch { /* storage blocked */ } }, [])
   if (h === undefined) return null
   const age = h ? (Date.now() - new Date(h.checkedAt).getTime()) / 36e5 : Infinity
   const silent = age > 50
   if (h && h.status === 'ok' && !silent) return null
   const alert = silent || h?.status === 'alert'
+  const ids = h ? h.problems.map(p => p.id).sort().join(',') : 'none'
+  const key = alert ? `${h?.checkedAt ?? 'never'}|${ids}` : ids
+  if (dismissed === key) return null
+  const dismiss = () => { setDismissed(key); try { localStorage.setItem(DISMISS_KEY, key) } catch { /* storage blocked */ } }
+  const title = silent
+    ? (h ? `The daily data check hasn’t run since ${new Date(h.checkedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, so nothing has been verified since then` : 'The daily data check hasn’t run yet')
+    : alert ? 'Problem: some numbers below may be wrong. Check before sharing them.'
+      : 'Heads-up: minor data gaps. The numbers are fine to use.'
+  const probs = silent || !h ? [] : [...h.problems].sort((a, b) => (a.level === 'alert' ? 0 : 1) - (b.level === 'alert' ? 0 : 1)).slice(0, 4)
   return (
-    <div role="status" className="rounded-2xl px-5 py-3 text-[14px] flex flex-col gap-1"
+    <div role="status" className="rounded-2xl px-5 py-3 text-[14px] flex gap-3 items-start"
       style={{ background: alert ? '#FCE9E2' : T.amberBg, color: alert ? T.neg : T.amberInk }}>
-      <b>{silent ? (h ? `The daily data check hasn’t run since ${new Date(h.checkedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'The daily data check hasn’t run yet')
-        : h!.status === 'alert' ? 'Some numbers on this dashboard may be out of date' : 'Data check: something looks off'}</b>
-      {!silent && h!.problems.slice(0, 4).map(p => <span key={p.id}>{p.level === 'alert' ? '●' : '○'} {p.detail}</span>)}
+      <div className="flex flex-col gap-1 min-w-0 flex-1">
+        <b>{title}</b>
+        {probs.map(p => (
+          <span key={p.id}>
+            <span className="text-[11px] font-semibold uppercase tracking-wide mr-1.5 px-1.5 py-0.5 rounded"
+              style={{ background: 'rgba(255,255,255,.6)' }}>{p.level === 'alert' ? 'Problem' : 'Heads-up'}</span>
+            {p.detail}{hint(p.id) ? <span style={{ opacity: 0.8 }}> · {hint(p.id)}</span> : null}
+          </span>
+        ))}
+        {!silent && <span className="text-[12px]" style={{ opacity: 0.75 }}>Checked {new Date(h!.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. Ask Claude in this project to fix it.</span>}
+      </div>
+      <button type="button" onClick={dismiss} aria-label="Dismiss"
+        className="shrink-0 text-[13px] font-medium rounded-lg px-2.5 py-1 hover:opacity-80"
+        style={{ background: 'rgba(255,255,255,.6)', color: 'inherit' }}>
+        {alert ? 'Hide until next check' : 'Dismiss'}
+      </button>
     </div>
   )
 }

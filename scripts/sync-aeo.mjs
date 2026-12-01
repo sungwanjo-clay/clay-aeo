@@ -9,8 +9,8 @@
  * docs/aeo-tab.md has the shape and the definitions.
  *
  * Weeks: Monday-start. Until Oct 30, 2026 every prompt ran daily; since Nov 2 it runs once each Monday. Each week's
- * counts are averaged per run day (summed, then divided by the number of days that platform × prompt type ran that
- * week), so a week always means one run of every prompt and counts stay comparable across the cadence change. Rates
+ * counts are averaged per run (summed, then divided by the number of full runs that platform × prompt type made that
+ * week; a weekly batch written across two days is one run), so a week always means one run of every prompt and counts stay comparable across the cadence change. Rates
  * are unchanged by this (numerator and denominator divide by the same number).
  */
 import { writeFileSync, readFileSync, existsSync } from 'node:fs'
@@ -60,10 +60,17 @@ const wi = Object.fromEntries(weeks.map((w, i) => [w, i]))
 const LEAF = { ChatGPT: 'chatgpt', Claude: 'claude' }, TYPE = { Benchmark: 'benchmark', Branded: 'branded' }
 const leafOf = r => (LEAF[r.platform] && TYPE[r.prompt_type] ? `${LEAF[r.platform]}-${TYPE[r.prompt_type]}` : null)
 
-// Run days per leaf × week: the divisor that turns a week of daily runs into one run.
-const days = {}
-for (const r of daily) { const l = leafOf(r), w = monday(r.run_day); if (!l || !(w in wi)) continue; ((days[l] ??= {})[w] ??= new Set()).add(r.run_day) }
-const div = (l, w) => days[l]?.[w]?.size || 1
+// Runs per leaf × week: the divisor that turns a week of daily runs (through Oct 30) into one run. Counted as the week's
+// responses ÷ one full run (the leaf's largest single day), NOT as run days: a weekly batch can be written across two
+// days (the Nov 23 batch landed Nov 27 and 28), which is still one run.
+const wkTot = {}, fullRun = {}
+for (const r of daily) {
+  const l = leafOf(r), w = monday(r.run_day); if (!l || !(w in wi)) continue
+  const t = Number(r.total_responses) || 0
+  ;(wkTot[l] ??= {})[w] = (wkTot[l][w] ?? 0) + t
+  fullRun[l] = Math.max(fullRun[l] ?? 0, t)
+}
+const div = (l, w) => Math.max(1, Math.round((wkTot[l]?.[w] ?? 0) / (fullRun[l] || 1)))
 
 const filt = `run_day=gte.${since}`
 const [comp, dom, pmm, topic] = await Promise.all([
@@ -74,7 +81,7 @@ const [comp, dom, pmm, topic] = await Promise.all([
 ])
 console.log(`read: daily ${daily.length}, competitors ${comp.length}, domains ${dom.length}, pmm ${pmm.length}, topics ${topic.length} (${((Date.now() - t0) / 1000).toFixed(0)}s)`)
 
-// 2. Leaf slices (platform × prompt type), counts summed per week then divided by run days.
+// 2. Leaf slices (platform × prompt type), counts summed per week then divided by runs.
 const n = weeks.length
 const zeros = () => new Array(n).fill(0)
 const leaves = {}
@@ -193,11 +200,13 @@ const keptUrls = new Set(Object.values(keepUrl).flatMap(s => [...s]))
 const urlInfoKept = Object.fromEntries(Object.entries(urlInfo).filter(([u]) => keptUrls.has(u)))
 
 // 7. Narratives: the themes each answer attaches to Clay (responses.themes: [{theme, sentiment, snippet}]), counted as
-//    answers per (theme, sentiment) per week. One run day per week (the earliest that week, i.e. the Monday batch since
-//    Nov 2) so a week is one run of every prompt. Top 40 themes per sentiment per leaf; newest 6 snippets each.
-const runDay = {}
-for (const r of daily) { const w = monday(r.run_day); if (w in wi && (!runDay[w] || r.run_day < runDay[w])) runDay[w] = r.run_day }
-const dayList = Object.values(runDay).sort()
+//    answers per (theme, sentiment) per week, one run of every prompt per week: in a week of daily runs the earliest
+//    day; in a weekly batch every day it was written on (it can span two). Top 40 themes per sentiment per leaf; newest
+//    6 snippets each.
+const wkDays = {}
+for (const r of daily) { const w = monday(r.run_day); if (w in wi) (wkDays[w] ??= new Set()).add(r.run_day) }
+const daily_ = w => Object.keys(wkTot).some(l => div(l, w) > 1)
+const dayList = Object.entries(wkDays).flatMap(([w, s]) => { const d = [...s].sort(); return daily_(w) ? [d[0]] : d }).sort()
 const themed = []
 for (let i = 0; i < dayList.length; i += 4) {
   themed.push(...await all('responses', `select=run_day,platform,prompt_type,topic,themes&run_day=in.(${dayList.slice(i, i + 4).join(',')})&themes=neq.[]`))
@@ -247,7 +256,7 @@ console.log(`urls: ${urlRows.length} rows, ${keptUrls.size} kept · narratives: 
 
 const domType = Object.fromEntries(Object.entries(typeVotes).filter(([d]) => keepDom.has(d)).map(([d, v]) => [d, Object.entries(v).sort((a, b) => b[1] - a[1])[0][0]]))
 const meta = { version: 1, syncedAt: new Date().toISOString(), weeks, domType, clayDomains: [...keepDom].filter(isClayDomain), slices: Object.keys(slices),
-  cadence: { dailyUntil: '2026-10-30', note: 'Weeks before Nov 2 averaged per run day' }, narrDays: runDay, urls: true, narratives: true }
+  cadence: { dailyUntil: '2026-10-30', note: 'Weeks before Nov 2 averaged per run' }, narrDays: Object.fromEntries(weeks.map(w => [w, dayList.filter(d => monday(d) === w)])), urls: true, narratives: true }
 const docs = [...Object.entries(slices).map(([id, s]) => ({ path: `aeo/slice-${id}`, data: s })),
   ...Object.entries(urls).map(([id, u]) => ({ path: `aeo/urls-${id}`, data: { u } })),
   ...Object.entries(narr).map(([id, t]) => ({ path: `aeo/narr-${id}`, data: { t } })),

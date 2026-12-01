@@ -24,7 +24,8 @@ Artifact: https://claude.ai/artifact/R2pMQF57g3idB4EvtazAeC. Work in a scratch d
    `portfolio/meta`, `portfolio/sources`, `aeo/meta` and `aeo/slice-all-all`, and `list` the collections `cache` (every saved view and its parts, about
    20 documents: pass `query.limit` 200) and `youtube` the same way (files land at `H/cache/<doc_id>.json` and
    `H/youtube/<channelId>.json`).
-3. Read `companyChunks` from `H/portfolio/meta.json` (n) and `get` `portfolio/companies-<n-1>` the same way.
+3. Read `companyChunks` (n) and `firmRowChunks` (m) from `H/portfolio/meta.json`, and `get` `portfolio/companies-<n-1>` and
+   every `portfolio/firmrows-<i>` for i = 0 … m-1 the same way (the check reports a firm-row file it can't find as missing).
 4. `node scripts/health-check.mjs H H/health.json`.
 5. `get` `config/health` (to learn its current `version`), then `set` `config/health` from `file_path` `H/health.json`
    with that `if_version` (omit it only if the document doesn't exist).

@@ -100,7 +100,7 @@ if (sc?.partial) add('scan_partial', 'warn', false, 'Content insights: the last 
 const cr = existsSync(ytDir) ? read('youtube', 'creators') : null
 if (!cr) add('creators_sync', 'warn', false, 'Content insights: the creator program list has never been synced')
 else {
-  add('creators_sync', 'warn', hours(cr.fetchedAt) <= 8 * 24, `Content insights: creator list synced ${(hours(cr.fetchedAt) / 24).toFixed(0)} days ago`)
+  add('creators_sync', 'warn', hours(cr.fetchedAt) <= 8 * 24, `Content insights: creator list last synced ${(hours(cr.fetchedAt) / 24).toFixed(0)} days ago (new creators or videos may be missing)`)
   const missing = Array.from({ length: cr.thumbParts ?? 0 }, (_, i) => read('youtube', `creators-thumbs-${i}`)).filter(x => !x).length
   if (missing) add('creators_thumbs', 'warn', false, `Content insights: ${missing} of ${cr.thumbParts} thumbnail parts missing`)
 }
@@ -122,10 +122,14 @@ else {
   const t = d => meta.totals?.find(r => r.snapshot_date === d && r.cut === 'all')
   const cur = t(latest), prev = meta.previous ? t(meta.previous) : null
   if (cur && prev) add('portfolio_drop', 'warn', cur.portfolio >= prev.portfolio * 0.9, `Verified companies ${prev.portfolio} → ${cur.portfolio} week over week`)
-  const firmRows = meta.firmRowChunks
-    ? Array.from({ length: meta.firmRowChunks }, (_, i) => read('portfolio', `firmrows-${i}`)?.rows ?? []).flat()
-    : meta.firmRows ?? []
-  if (meta.firmRowChunks) add('portfolio_firmrows', 'alert', firmRows.length > 0, `Firm rows: ${firmRows.length} across ${meta.firmRowChunks} documents`)
+  // Firm rows live in portfolio/firmrows-<i> (runbook step 3 downloads them). A file that isn't there is reported as
+  // missing, never counted as zero rows.
+  const fr = Array.from({ length: meta.firmRowChunks ?? 0 }, (_, i) => read('portfolio', `firmrows-${i}`))
+  const frMissing = fr.filter(x => !x).length
+  const firmRows = meta.firmRowChunks ? fr.flatMap(x => x?.rows ?? []) : meta.firmRows ?? []
+  if (meta.firmRowChunks) add('portfolio_firmrows', 'alert', !frMissing && firmRows.length > 0, frMissing
+    ? `VC and Partners: ${frMissing} of ${meta.firmRowChunks} firm-row documents missing`
+    : `VC and Partners: firm rows ${firmRows.length} across ${meta.firmRowChunks} documents`)
   const firms = d => new Set(firmRows.filter(r => r.snapshot_date === d).map(r => r.firm_id)).size
   if (latest && meta.previous) add('portfolio_firms', 'warn', firms(latest) >= firms(meta.previous) * 0.9, `Firms with a roster ${firms(meta.previous)} → ${firms(latest)}`)
   if (cur) add('portfolio_unknown', 'warn', (cur.workspace_unknown ?? 0) <= cur.portfolio * 0.05,
@@ -149,7 +153,9 @@ else {
   add('aeo_week', 'warn', !!lastWeek && lastWeek >= due.toISOString().slice(0, 10), lastWeek ? `Latest AI visibility batch is the week of ${lastWeek}` : 'No AI visibility batch')
   const s = read('aeo', 'slice-all-all')
   const w = s?.w ?? [], a = w[w.length - 1]?.[0] ?? 0, b = w[w.length - 2]?.[0] ?? 0
-  if (b) add('aeo_batch', 'warn', a >= b * 0.8, `AI visibility responses ${b} → ${a} in the latest batch`)
+  // A Monday batch takes until about Friday to write, so a short latest week is only flagged once it is 6+ days old.
+  const landing = lastWeek && days(lastWeek + 'T00:00:00Z') < 6
+  if (b && !landing) add('aeo_batch', 'warn', a >= b * 0.8, `AI visibility: the week of ${lastWeek} has ${a} answers vs ${b} the week before${a < b * 0.8 ? ' (batch incomplete)' : ''}`)
 }
 
 const alerts = checks.filter(c => !c.ok && c.level === 'alert'), warns = checks.filter(c => !c.ok && c.level === 'warn')
