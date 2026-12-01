@@ -158,6 +158,20 @@ else {
   if (b && !landing) add('aeo_batch', 'warn', a >= b * 0.8, `AI visibility: the week of ${lastWeek} has ${a} answers vs ${b} the week before${a < b * 0.8 ? ' (batch incomplete)' : ''}`)
 }
 
+// One line per cause: saved views that are all stale (one missed nightly refresh) and YouTube channels that all missed
+// their sync collapse into a single problem each, so the banner doesn't list the same cause five times.
+function merge(re, id, label) {
+  const hit = checks.filter(c => !c.ok && re.test(c.id) && / h ago/.test(c.detail))
+  if (hit.length < 2) return
+  const names = hit.map(c => c.id.match(re)[1])
+  const ages = hit.map(c => c.detail.match(/(\d+) h ago/)?.[1]).filter(Boolean).map(Number)
+  const thru = [...new Set(hit.map(c => c.detail.match(/data through ([\d-]+)/)?.[1]).filter(Boolean))]
+  for (const c of hit) c.ok = true, c.merged = id
+  checks.push({ id, level: hit.some(c => c.level === 'alert') ? 'alert' : 'warn', ok: false,
+    detail: `${label} (${names.join(', ')}) last refreshed ${ages.length ? Math.min(...ages) + ' h ago' : 'too long ago'}${thru.length ? `, data through ${thru.join(' / ')}` : ''}` })
+}
+merge(/^cache_([a-z0-9]+)$/, 'cache_stale', 'Saved views')
+merge(/^yt_([a-z]+)_sync$/, 'yt_stale', 'YouTube channels')
 const alerts = checks.filter(c => !c.ok && c.level === 'alert'), warns = checks.filter(c => !c.ok && c.level === 'warn')
 const health = {
   version: 1, checkedAt: now.toISOString(),

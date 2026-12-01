@@ -102,7 +102,7 @@ export type Health = { version: 1; checkedAt: string; status: 'ok' | 'warn' | 'a
 /** Shown on every tab when the daily check found a problem, or when the check itself hasn't run for two days. */
 /** What each health problem means for a reader, and who fixes it. Keyed by problem id prefix. */
 const HEALTH_HINT: [RegExp, string][] = [
-  [/^cache_/, 'Saved views may be stale until the nightly refresh reruns.'],
+  [/^cache_/, 'Workspaces, Social, Startup program and Tier 4 show data up to that date until the next refresh.'],
   [/^portfolio|^source_/, 'VC and Partners numbers may be incomplete.'],
   [/^aeo_/, 'AI visibility counts for the latest week may be low; rates are still comparable.'],
   [/^creators_|^scan_/, 'Content insights may be missing new creators or videos. Other tabs are unaffected.'],
