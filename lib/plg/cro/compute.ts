@@ -168,28 +168,47 @@ export function cut(v: CroData, selected: string[] | null): CroCut {
 }
 
 /** Daily (or weekly) series per selected page type. */
+/** One period of the Page types chart: its days, the comparison period's matching days, and both by page type. */
+export type TrendPoint = {
+  k: ISODate; start: ISODate; end: ISODate; days: number; partial: boolean
+  /** All days of the period; `closed` = only days whose 1-day CTA / signup window has closed (≤ v.complete). */
+  cur: Record<string, { all: Seg; closed: Seg }>
+  prev: Record<string, { all: Seg; closed: Seg }> | null; pStart: ISODate | null; pEnd: ISODate | null
+}
+
 /**
- * The daily trend over one date range [from, to] (cut at the last complete day), bucketed by day, Monday-week or
- * calendar month. Weeks the range or the data cuts short are dropped (a part week would plot as a dip); months are
- * kept, labelled by their first day.
+ * The daily trend over the selected dates, bucketed like the Workspaces chart (lib/plg/compute.ts buildCumulative):
+ * every day from `from` to `to`, by day, Monday-week or calendar month, with periods the range cuts short kept and
+ * flagged `partial` (labelled by their first day in range). The comparison period lines up day by day: day k of the
+ * comparison goes in the same period as day k of the current range, so both lines always cover the same number of
+ * days.
  */
-export function trend(v: CroData, types: string[], grain: 'day' | 'week' | 'month', [from, to]: [ISODate, ISODate]): { k: string; byType: Record<string, Seg> }[] {
+export function trend(v: CroData, types: string[], grain: 'day' | 'week' | 'month', [from, to]: [ISODate, ISODate], prevRange?: [ISODate, ISODate] | null): TrendPoint[] {
   if (!v.days) return []
-  const end = to < v.complete ? to : v.complete
-  const monday = (d: ISODate) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10) }
-  const key = (d: ISODate) => (grain === 'week' ? monday(d) : grain === 'month' ? `${d.slice(0, 7)}-01` : d)
-  const inR = (d: ISODate) => d >= from && d <= end
-  const m = new Map<string, Record<string, Seg>>()
-  for (const r of v.days) {
-    if (!inR(r.day) || !types.includes(r.type)) continue
-    const k = key(r.day), g = m.get(k) ?? {}
-    g[r.type] = plus(g[r.type] ?? zero(), r.s)
-    m.set(k, g)
+  const byDay = new Map<string, Map<string, Seg>>()
+  for (const r of v.days) { if (!types.includes(r.type)) continue; const m = byDay.get(r.day) ?? byDay.set(r.day, new Map()).get(r.day)!; m.set(r.type, plus(m.get(r.type) ?? zero(), r.s)) }
+  const monday = (d: ISODate) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10) as ISODate }
+  const key = (d: ISODate) => (grain === 'week' ? monday(d) : grain === 'month' ? `${d.slice(0, 7)}-01` as ISODate : d)
+  const span = (a: ISODate, b: ISODate) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5) + 1
+  const full = (k: ISODate) => (grain === 'day' ? 1 : grain === 'week' ? 7 : new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7), 0)).getUTCDate())
+  const n = span(from, to), pn = prevRange ? span(prevRange[0], prevRange[1]) : 0
+  const add = (rec: Record<string, { all: Seg; closed: Seg }>, d: ISODate) => {
+    for (const t of types) {
+      const s = byDay.get(d)?.get(t); if (!s) continue
+      const x = rec[t] ?? (rec[t] = { all: zero(), closed: zero() })
+      x.all = plus(x.all, s); if (d <= v.complete) x.closed = plus(x.closed, s)
+    }
   }
-  const days = new Map<string, Set<string>>()
-  if (grain === 'week') for (const r of v.days) if (inR(r.day)) { const k = key(r.day); (days.get(k) ?? days.set(k, new Set()).get(k)!).add(r.day) }
-  return [...m.entries()].filter(([k]) => grain !== 'week' || (days.get(k)?.size ?? 0) === 7)
-    .sort(([a], [c]) => a.localeCompare(c)).map(([k, byType]) => ({ k, byType }))
+  const out: TrendPoint[] = []
+  for (let i = 0; i < n; i++) {
+    const d = addDays(from, i), k = key(d)
+    let pt = out[out.length - 1]
+    if (!pt || pt.k !== k) { pt = { k, start: d, end: d, days: 0, partial: false, cur: {}, prev: prevRange ? {} : null, pStart: null, pEnd: null }; out.push(pt) }
+    pt.end = d; pt.days++; add(pt.cur, d)
+    if (prevRange && i < pn) { const pd = addDays(prevRange[0], i); pt.pStart ??= pd; pt.pEnd = pd; add(pt.prev!, pd) }
+  }
+  for (const pt of out) pt.partial = pt.days < full(pt.k)
+  return out
 }
 /** First day the loaded trend covers (a saved copy may start after the selected range). */
 export const trendStart = (v: CroData) => (v.days?.length ? v.days.reduce((a, r) => (r.day < a ? r.day : a), v.days[0].day) : null)

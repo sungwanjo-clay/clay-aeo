@@ -502,11 +502,23 @@ function App() {
   const [secProblem, setSecProblem] = useState<Partial<Record<SecName, Problem>>>({})
   useEffect(() => {
     if (!mcp) return
+    const retried = new Set<string>()
     const unsubs = ([['tier4', tier4Text], ['tier4list', tier4ListText], ['cro', croText], ['crotrend', croTrendText], ['creators', creatorsText], ['daily', dailyText]] as const).filter(([, q]) => q).map(([name, q]) =>
       mcp.watchTool(SIGMA.server, 'query', { query: { type: 'connection', connectionId: SIGMA.connectionId, sql: q } }, (ev: any) => {
         if (ev.type === 'error') { setSecProblem(x => ({ ...x, [name]: { code: ev.error?.code ?? 'upstream_error', message: ev.error?.message ?? '' } })); return }
+        const payload = ev.result?.payload
+        // Sigma occasionally answers a heavy query with no rows at all (seen on Quarter to date, Dec 3); the same
+        // query run again returns the full result. Retry once before the section treats it as broken data.
+        const empty = !!payload && Array.isArray(payload.rows) && payload.rows.length === 0
+        if (empty && !retried.has(q!)) {
+          retried.add(q!)
+          mcp.callTool(SIGMA.server, 'query', { query: { type: 'connection', connectionId: SIGMA.connectionId, sql: q } })
+            .then((res: any) => { setSecProblem(x => ({ ...x, [name]: null })); setSecRes(x => ({ ...x, [name]: { key: q!, payload: res?.payload } })) })
+            .catch((e: any) => setSecProblem(x => ({ ...x, [name]: { code: e?.code ?? 'upstream_error', message: e?.message ?? '' } })))
+          return
+        }
         setSecProblem(x => ({ ...x, [name]: null }))
-        setSecRes(x => ({ ...x, [name]: { key: q!, payload: ev.result?.payload } }))
+        setSecRes(x => ({ ...x, [name]: { key: q!, payload } }))
       }, { cache: CACHE }))
     return () => unsubs.forEach(u => u())
   }, [mcp, tier4Text, tier4ListText, croText, croTrendText, creatorsText, dailyText])

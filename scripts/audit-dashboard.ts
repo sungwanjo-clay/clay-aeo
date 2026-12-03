@@ -10,7 +10,8 @@ import { buildSocial, parseSocialRows, type YtChannelDoc } from '@/lib/plg/socia
 import { buildStartup, parseStartupRows } from '@/lib/plg/startup/compute'
 import { planDashboard, assembleDashboard } from '@/lib/plg/plan'
 import { parseDashboardRows } from '@/lib/plg/sigma'
-import { relabel } from '@/lib/plg/offline'
+import { OFFLINE_COMBOS, comboQs, relabel } from '@/lib/plg/offline'
+import { validate } from '@/lib/plg/contracts'
 import { resolveQuarters } from '@/lib/plg/compute'
 import { DEFAULT_QUARTERS } from '@/lib/plg/config'
 import { buildCro, cut, trend } from '@/lib/plg/cro/compute'
@@ -85,6 +86,40 @@ for (const qs of ['', 'preset=last28', 'preset=qtd&compare=previous_year']) {
   eq(`[${qs || 'last7'} · workspaces] channel table total = KPI`, v.table.total.cur, v.kpis.total)
   eq(`[${qs || 'last7'} · workspaces] daily series sum = KPI`, sum(v.cumulative?.points?.map?.((p: any) => p.cur ?? 0) ?? []) || v.kpis.total, v.kpis.total, Math.max(5, v.kpis.total * 0.01))
 }
+// ── CRO across every date filter: what a live viewer gets for each preset × comparison × grain ──
+// The saved cro copy is one real Sigma result covering every range the filters use, and the saved trend covers every
+// day any of them shows, so each filter's live result is a slice of them: the same rows the live query returns.
+if (existsSync(`${cacheDir}/cro.json`) && existsSync(`${cacheDir}/crotrend.json`)) {
+  const cro = cached('cro'), tr = cached('crotrend'), end = cro.h.dataEnd as ISODate
+  const trRows = (tr.payload as { columns: string[]; rows: unknown[][] }).rows
+  for (const c of OFFLINE_COMBOS) {
+    const plan = planDashboard(new URLSearchParams(comboQs(c.preset, c.compare)), end, quarters)
+    const sr = { cur: plan.summaries.cur, prev: plan.summaries.prev }, tag = `[cro ${c.label}]`
+    const croLive = relabel(cro.payload, sr)
+    const vc = validate('cro', croLive, ['cur', 'prev'])
+    checks++; if (!vc.ok) { fails++; console.log(`FAIL ${tag} tables fail their check: ${vc.problems.join('; ')}`); continue }
+    // The live trend query asks for the earliest day of either period to the data end.
+    const from = [sr.cur[0], sr.prev[0]].sort()[0] as ISODate
+    const trLive = { columns: (tr.payload as any).columns, rows: trRows.filter(r => { const d = String(r[1]).slice(0, 10); return d >= from && d <= end }) }
+    const vt = validate('crotrend', trLive, [`${from}~${end}`])
+    checks++; if (!vt.ok) { fails++; console.log(`FAIL ${tag} trend fails its check: ${vt.problems.join('; ')}`); continue }
+    const v = buildCro(croLive, trLive, end)
+    const types = v.byChannel.length ? [...new Set(v.byChannel.map(x => x.type))] : []
+    for (const g of ['day', 'week', 'month'] as const) {
+      const pts = trend(v, types, g, sr.cur as [ISODate, ISODate], sr.prev as [ISODate, ISODate])
+      checks++; if (!pts.length || pts[0].start !== sr.cur[0] || pts.at(-1)!.end !== sr.cur[1]) { fails++; console.log(`FAIL ${tag} ${g}: chart spans ${pts[0]?.start}–${pts.at(-1)?.end}, filter is ${sr.cur[0]}–${sr.cur[1]}`) }
+      const days = sum(pts.map(p => p.days)), want = Math.round((Date.parse(sr.cur[1]) - Date.parse(sr.cur[0])) / 864e5) + 1
+      eq(`${tag} ${g}: chart days = filter days`, days, want)
+      checks++; if (pts.find(p => p.pStart)?.pStart !== sr.prev[0]) { fails++; console.log(`FAIL ${tag} ${g}: comparison line starts ${pts.find(p => p.pStart)?.pStart}, comparison period starts ${sr.prev[0]}`) }
+      // Two separate queries, same definitions: the chart's totals equal the Conversion totals for the period.
+      const tot = (k: 'newVisitors' | 'converted', side: 'cur' | 'prev') => sum(pts.flatMap(p => Object.values((side === 'cur' ? p.cur : p.prev) ?? {}).map(x => x.all[k])))
+      eq(`${tag} ${g}: chart new visitors = Conversion total`, tot('newVisitors', 'cur'), v.all.cur.newVisitors)
+      eq(`${tag} ${g}: chart workspaces = Conversion total`, tot('converted', 'cur'), v.all.cur.converted)
+      const pDays = Math.round((Date.parse(sr.prev[1]) - Date.parse(sr.prev[0])) / 864e5) + 1
+      if (pDays <= want) eq(`${tag} ${g}: comparison line new visitors = comparison total`, tot('newVisitors', 'prev'), v.all.prev.newVisitors)
+    }
+  }
+}
 // ── CRO and Tier 4 (default view; their saved copies may cover only it) ──
 {
   const plan = planDashboard(new URLSearchParams(''), main.h.dataEnd, quarters)
@@ -114,12 +149,12 @@ for (const qs of ['', 'preset=last28', 'preset=qtd&compare=previous_year']) {
       checks++; if (v.days.some(d => d.s.clickers > d.s.newVisitors)) { fails++; console.log('FAIL [cro] trend day with CTA clickers above visitors') }
       // Entry pages classify into the same types in TypeScript as in SQL.
       const tr = trend(v, ['Homepage'], 'day', ['2000-01-01', v.complete]); checks++; if (!tr.length) { fails++; console.log('FAIL [cro] empty homepage trend') }
-      // A range cuts the trend to its days, and the day buckets add up to the weekly ones over whole weeks.
+      // A range cuts the trend to exactly its days (part periods kept), and weekly buckets add up to the days.
       const r: [ISODate, ISODate] = [addDays(v.complete, -27), v.complete]
       const d28 = trend(v, ['Homepage'], 'day', r), w = trend(v, ['Homepage'], 'week', r)
-      checks++; if (d28.some(p => p.k < r[0] || p.k > r[1])) { fails++; console.log('FAIL [cro] trend day outside the range') }
-      const inWeeks = new Set(w.map(p => p.k)), mon = (d: string) => mondayOf(d as ISODate)
-      eq('[cro] weekly trend = sum of its days', sum(w.map(p => p.byType.Homepage?.newVisitors ?? 0)), sum(d28.filter(p => inWeeks.has(mon(p.k))).map(p => p.byType.Homepage?.newVisitors ?? 0)))
+      checks++; if (d28.length !== 28 || d28[0].start !== r[0] || d28.at(-1)!.end !== r[1]) { fails++; console.log('FAIL [cro] daily trend does not span the range exactly') }
+      checks++; if (w[0]?.start !== r[0] || w.at(-1)?.end !== r[1]) { fails++; console.log('FAIL [cro] weekly trend does not span the range exactly') }
+      eq('[cro] weekly trend = sum of its days', sum(w.map(p => p.cur.Homepage?.all.newVisitors ?? 0)), sum(d28.map(p => p.cur.Homepage?.all.newVisitors ?? 0)))
     }
     // Only clay.com paths (other sites are prefixed site:path and the old copies didn't prefix, so skip type Other there).
     for (const p of all.paths) { if (p.type && p.type !== 'Other' && p.label.startsWith('/') && !p.label.startsWith('/fr')) { checks++; const t = pageTypeOf('marketing_website', p.label); if (t !== p.type && p.type !== 'Conversion pages' && p.type !== 'Marketplace' && p.type !== 'University' && p.type !== 'Guides') { fails++; console.log(`FAIL [cro] ${p.label}: SQL type ${p.type} vs TS ${t}`) } } }

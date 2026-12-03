@@ -4,6 +4,7 @@
  * turns the fetched data into the view model. Used by the Next.js route
  * (lib/plg/load.ts, Supabase) and the claude.ai artifact (artifact/plg, Sigma).
  */
+import { fiscalQuarter } from './fiscal'
 import { buildDashboard, type DailyPoint, type Meta, type RangeSummary } from './compute'
 import type { QuarterGoals } from './config'
 import { addDays, minDate, mondayOf, todayUTC, type ISODate } from './dates'
@@ -19,7 +20,8 @@ export function planDashboard(sp: URLSearchParams, dataEnd: ISODate, quarters: Q
   const p = resolveParams(sp, dataEnd, quarters)
   const { prevStart, prevEnd } = comparisonRange(p.start, p.end, p.compare)
   const q = quarters.find(x => dataEnd >= x.start && dataEnd <= x.end)
-  const qStart = q?.start ?? addDays(dataEnd, -89)
+  // The fiscal quarter's start, goal or no goal (a configured quarter must match it: tests/contracts.test.ts).
+  const qStart = q?.start ?? fiscalQuarter(dataEnd).start
   // Commentary week = most recently completed Mon–Sun on or before dataEnd.
   const wkEnd = addDays(mondayOf(addDays(dataEnd, 1)), -1)
   const wkStart = addDays(wkEnd, -6)

@@ -14,6 +14,9 @@ import { defaults } from '../scripts/cache/default-sql'
 import { croSql, croTrendSql } from '@/lib/plg/cro/sql'
 import { validate } from '@/lib/plg/contracts'
 import { addDays, type ISODate } from '@/lib/plg/dates'
+import { fiscalQuarter, fiscalYearStart } from '@/lib/plg/fiscal'
+import { presetRange } from '@/lib/plg/range'
+import { DEFAULT_QUARTERS } from '@/lib/plg/config'
 
 const { Parser } = createRequire(import.meta.url)('node-sql-parser') as typeof import('node-sql-parser')
 let fails = 0, checks = 0
@@ -54,6 +57,22 @@ const savedShort = validate('crotrend', trend(p7[0], end))
 check('[contract] a saved copy (no range) of 14 days fails', !savedShort.ok)
 const savedLong = validate('crotrend', trend(addDays(end, -199), end))
 check('[contract] a saved copy of 200 days passes', savedLong.ok, savedLong.problems.join('; '))
+
+// 3. Fiscal calendar: Q1 Feb–Apr, Q2 May–Jul, Q3 Aug–Oct, Q4 Nov–Jan; the year starts Feb 1.
+const fq = (d: string, label: string, start: string, end: string) => {
+  const q = fiscalQuarter(d as ISODate)
+  check(`[fiscal] ${d} is ${label} ${start}–${end}`, q.label === label && q.start === start && q.end === end, `${q.label} ${q.start}–${q.end}`)
+}
+fq('2026-02-01', 'Q1', '2026-02-01', '2026-04-30'); fq('2026-04-30', 'Q1', '2026-02-01', '2026-04-30')
+fq('2026-05-01', 'Q2', '2026-05-01', '2026-07-31'); fq('2026-08-15', 'Q3', '2026-08-01', '2026-10-31')
+fq('2026-11-01', 'Q4', '2026-11-01', '2027-01-31'); fq('2026-12-31', 'Q4', '2026-11-01', '2027-01-31')
+fq('2027-01-31', 'Q4', '2026-11-01', '2027-01-31'); fq('2027-02-01', 'Q1', '2027-02-01', '2027-04-30')
+check('[fiscal] year of Jan 15, 2027 starts Feb 1, 2026', fiscalYearStart('2027-01-15' as ISODate) === '2026-02-01')
+check('[fiscal] year of Feb 1, 2027 starts Feb 1, 2027', fiscalYearStart('2027-02-01' as ISODate) === '2027-02-01')
+for (const q of DEFAULT_QUARTERS) { const f = fiscalQuarter(q.start as ISODate); check(`[fiscal] configured goal quarter ${q.label} matches the fiscal calendar`, f.start === q.start && f.end === q.end && f.label === q.label, `${f.label} ${f.start}–${f.end}`) }
+for (const [d, s0] of [['2026-12-01', '2026-11-01'], ['2027-01-20', '2026-11-01'], ['2027-03-10', '2027-02-01'], ['2026-09-30', '2026-08-01']] as const)
+  check(`[fiscal] Quarter to date on ${d} starts ${s0}`, presetRange('qtd', d as ISODate, []).start === s0, presetRange('qtd', d as ISODate, []).start)
+check('[fiscal] Year to date on Dec 1, 2026 starts Feb 1, 2026', presetRange('ytd', '2026-12-01' as ISODate, []).start === '2026-02-01')
 
 console.log(`${checks - fails} of ${checks} checks passed`)
 process.exit(fails ? 1 : 0)

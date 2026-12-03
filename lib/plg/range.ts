@@ -1,13 +1,14 @@
 import { addDays, daysBetween, isValidISO, maxDate, minDate, type ISODate } from './dates'
 import type { CompareMode, Grain } from './compute'
 import type { QuarterGoals } from './config'
+import { fiscalQuarter, fiscalYearStart } from './fiscal'
 
 export const PRESETS = [
   { id: 'last7',  label: 'Last 7 days',     caption: "last 7 days'" },
   { id: 'last28', label: 'Last 28 days',    caption: "last 28 days'" },
   { id: 'last90', label: 'Last 90 days',    caption: "last 90 days'" },
-  { id: 'qtd',    label: 'Quarter to date', caption: 'quarter-to-date' },
-  { id: 'ytd',    label: 'Year to date',    caption: 'year-to-date' },
+  { id: 'qtd',    label: 'Quarter to date', caption: 'fiscal-quarter-to-date' },
+  { id: 'ytd',    label: 'Fiscal year to date', caption: 'fiscal-year-to-date' },
 ] as const
 export type PresetId = (typeof PRESETS)[number]['id']
 
@@ -23,16 +24,14 @@ export const GRAINS: { id: Grain; label: string }[] = [
 ]
 
 /** Presets anchor on the last complete day of data, never today. */
-export function presetRange(id: PresetId, dataEnd: ISODate, quarters: QuarterGoals[]): { start: ISODate; end: ISODate } {
+export function presetRange(id: PresetId, dataEnd: ISODate, _quarters: QuarterGoals[]): { start: ISODate; end: ISODate } {
   switch (id) {
     case 'last7':  return { start: addDays(dataEnd, -6), end: dataEnd }
     case 'last28': return { start: addDays(dataEnd, -27), end: dataEnd }
     case 'last90': return { start: addDays(dataEnd, -89), end: dataEnd }
-    case 'qtd': {
-      const q = quarters.find(x => dataEnd >= x.start && dataEnd <= x.end)
-      return { start: q?.start ?? addDays(dataEnd, -89), end: dataEnd }
-    }
-    case 'ytd': return { start: `${dataEnd.slice(0, 4)}-01-01`, end: dataEnd }
+    // Fiscal: quarters Feb–Apr, May–Jul, Aug–Oct, Nov–Jan; the year starts Feb 1 (lib/plg/fiscal.ts).
+    case 'qtd': return { start: fiscalQuarter(dataEnd).start, end: dataEnd }
+    case 'ytd': return { start: fiscalYearStart(dataEnd), end: dataEnd }
   }
 }
 

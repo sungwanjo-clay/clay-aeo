@@ -277,20 +277,30 @@ function Trend({ v, types, defaulted, more, range, grain, trendError }: { v: Cro
   const cur = range?.cur ?? null, prev = range?.prev ?? null
   // Comparison line only with one page type: two dashed lines per type would be unreadable.
   const withPrev = types.length === 1 && !!prev
+  // CTA and 1-day metrics only count days whose 24-hour window has closed (through the day before the data end).
+  const windowed = m === 'ctr' || m === 'demo' || m === 'conv1d'
+  const pts = useMemo(() => (cur ? trend(v, types, grain, cur, withPrev ? prev : null) : []), [v, types, grain, cur?.[0], cur?.[1], prev?.[0], prev?.[1], withPrev])
   const data = useMemo(() => {
-    if (!cur) return []
-    const val = (s?: Seg) => (s ? METRIC[m].f(s) : null)
-    const c = trend(v, types, grain, cur)
-    const p = withPrev ? trend(v, types, grain, prev!) : []
-    return c.map((pt, i) => ({ k: pt.k, pk: p[i]?.k ?? null, ...Object.fromEntries(types.map(t => [t, val(pt.byType[t])])), ...(withPrev ? { prev: val(p[i]?.byType[types[0]]) } : {}) }))
-  }, [v, types, grain, m, cur?.[0], cur?.[1], prev?.[0], prev?.[1], withPrev])
+    const val = (x?: { all: Seg; closed: Seg }) => (x ? METRIC[m].f(windowed ? x.closed : x.all) : null)
+    return pts.map(pt => ({ k: pt.k, ...Object.fromEntries(types.map(t => [t, val(pt.cur[t])])), ...(withPrev ? { prev: pt.pStart ? val(pt.prev?.[types[0]]) : null } : {}) }))
+  }, [pts, types, m, windowed, withPrev])
   const fmtD = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', grain === 'month' ? { month: 'short', year: '2-digit', timeZone: 'UTC' } : { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const span = (a: string, b: string) => (a === b ? fmtDay(a) : `${fmtDay(a)} – ${fmtDay(b)}`)
+  const byK = new Map(pts.map(p => [p.k, p]))
+  const tickOf = (k: string) => { const p = byK.get(k as ISODate); return p ? (grain === 'month' ? fmtD(p.k) : fmtDay(p.start)) : fmtD(k) }
   const near = (d: ISODate) => (grain === 'week' ? mondayOf(d) : grain === 'month' ? `${d.slice(0, 7)}-01` : d)
   const det = near(CRO.detectionChange as ISODate)
   const showDetection = data.some(p => p.k < det) && data.some(p => p.k > det)
   const start = trendStart(v)
   const short = !!(cur && start && start > (withPrev ? [cur[0], prev![0]].sort()[0] : cur[0]))
-  const gl = grain === 'day' ? 'Daily' : grain === 'week' ? 'Weekly (whole Mon–Sun weeks)' : 'Monthly'
+  const partials = pts.filter(p => p.partial)
+  const gl = grain === 'day' ? 'Daily' : grain === 'week' ? 'Weekly (Mon–Sun)' : 'Monthly'
+  const dot = (props: { cx?: number; cy?: number; payload?: { k: string }; stroke?: string }) => {
+    const p = props.payload && byK.get(props.payload.k as ISODate)
+    if (!p?.partial || props.cx == null || props.cy == null) return <g />
+    return <circle cx={props.cx} cy={props.cy} r={4} fill="#fff" stroke={props.stroke} strokeWidth={2} />
+  }
   return (
     <Card className="p-5 sm:p-8 flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -298,7 +308,7 @@ function Trend({ v, types, defaulted, more, range, grain, trendError }: { v: Cro
           <H2>Page types over time</H2>
           <p className="text-[15px]" style={{ color: T.muted }}>
             {defaulted ? 'Homepage, the biggest entry point; pick page types in the bar above to compare others. ' : more ? 'The first 6 selected page types. ' : ''}
-            {gl}, following the date filter{cur ? ` (${fmtD(cur[0])} – ${fmtD(cur[1] < v.complete ? cur[1] : v.complete)})` : ''} and the chart grain; {withPrev ? 'the dashed line is the comparison period, lined up period by period. ' : 'pick a single page type to see the comparison period. '}
+            {gl}, {cur ? `${span(cur[0], cur[1])}` : 'the selected dates'}{withPrev && prev ? `; the dashed line is ${span(prev[0], prev[1])}, lined up day by day` : '; pick a single page type to see the comparison period'}. {partials.length ? `Hollow dots are part periods (${partials.map(p => span(p.start, p.end)).join(', ')}), so their counts cover fewer days. ` : ''}{windowed ? `This metric needs a closed 24-hour window, so it counts days through ${fmtDay(v.complete)}. ` : ''}
             Workspaces by created day, new customers by first-invoice day, visitors by first-visit day. 1-day conversion rate: new visitors whose first session created a workspace within 24 hours, by first-visit day, so it doesn’t mix cohorts like workspaces per new visitor does.
           </p>
         </div>
@@ -309,24 +319,24 @@ function Trend({ v, types, defaulted, more, range, grain, trendError }: { v: Cro
       {trendError ? <p className="text-[15px]" style={{ color: T.neg }}>This chart’s data didn’t pass its check, so it isn’t shown ({trendError.replace(/^Data check failed: /, '')}). The rest of Conversion is unaffected.</p>
         : !v.days ? <p className="text-[15px]" style={{ color: T.muted }}>Loading the trend…</p>
         : m === 'conv1d' && !v.days.some(r => r.s.w1 > 0) ? <p className="text-[15px]" style={{ color: T.muted }}>The 1-day conversion rate isn’t in this saved copy yet; it arrives with the next daily refresh (or connect Clay Sigma to load it now).</p>
-        : !data.length ? <p className="text-[15px]" style={{ color: T.muted }}>{grain === 'week' ? 'No whole Mon–Sun week in these dates; switch the grain to Daily.' : 'No data for these page types and dates.'}</p> :
+        : !data.length ? <p className="text-[15px]" style={{ color: T.muted }}>No data for these page types and dates.</p> :
       <div className="h-[320px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 16, right: 16, bottom: 0, left: 0 }}>
             <CartesianGrid stroke={T.barTrack} vertical={false} />
-            <XAxis dataKey="k" tickFormatter={fmtD} tick={{ fontSize: 12, fill: T.muted }} minTickGap={24} />
+            <XAxis dataKey="k" tickFormatter={tickOf} tick={{ fontSize: 12, fill: T.muted }} minTickGap={24} />
             <YAxis tickFormatter={n => METRIC[m].fmt(n)} tick={{ fontSize: 12, fill: T.muted }} width={56} />
             <Tooltip formatter={(n, name) => [METRIC[m].fmt(Number(n)), String(name)]}
-              labelFormatter={(l, p) => { const pk = (p?.[0]?.payload as { pk?: string } | undefined)?.pk; return withPrev && pk ? `${fmtD(String(l))} (vs ${fmtD(pk)})` : fmtD(String(l)) }} />
+              labelFormatter={l => { const p = byK.get(String(l) as ISODate); if (!p) return String(l); const c = `${span(p.start, p.end)}${p.partial ? ` (${p.days} of ${grain === 'week' ? 7 : 'the month\u2019s'} days)` : ''}`; return withPrev && p.pStart ? `${c} vs ${span(p.pStart, p.pEnd!)}` : c }} />
             <Legend />
             {showDetection && <ReferenceLine x={det} stroke={T.faint} strokeDasharray="2 3" label={{ value: 'Workspace detection change', position: 'insideTopRight', fontSize: 11, fill: T.muted }} />}
-            {types.map((t, i) => <Line key={t} type="monotone" dataKey={t} name={t} stroke={LINE[i % LINE.length]} strokeWidth={2} dot={data.length <= 2} connectNulls />)}
-            {withPrev && <Line type="monotone" dataKey="prev" name={`${types[0]}, comparison period`} stroke="#9A968E" strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />}
+            {types.map((t, i) => <Line key={t} type="monotone" dataKey={t} name={t} stroke={LINE[i % LINE.length]} strokeWidth={2} dot={data.length <= 2 ? true : dot} connectNulls />)}
+            {withPrev && <Line type="monotone" dataKey="prev" name={`${types[0]}, comparison period`} stroke="#9A968E" strokeWidth={2} strokeDasharray="5 4" dot={dot} connectNulls />}
           </LineChart>
         </ResponsiveContainer>
       </div>}
       {short && <p className="text-[13px]" style={{ color: T.muted }}>This copy of the trend starts {fmtD(start!)}, so earlier days in these dates aren’t shown.</p>}
-      {showDetection && <p className="text-[13px]" style={{ color: T.muted }}>On {fmtD(CRO.detectionChange)} prior-workspace detection widened, so more first-time visitors count as existing users and the new-visitor denominator shrinks from then on.</p>}
+      {showDetection && <p className="text-[13px]" style={{ color: T.muted }}>On {fmtDay(CRO.detectionChange)} prior-workspace detection widened, so more first-time visitors count as existing users and the new-visitor denominator shrinks from then on.</p>}
     </Card>
   )
 }
