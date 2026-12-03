@@ -527,7 +527,13 @@ function App() {
     if ('uncovered' in r) return { error: UNCOVERED }
     const end = offline && saved?.cro ? saved.cro.dataEnd : effEnd
     const tr = pick('crotrend', croTrendText)
-    try { return { v: buildCro(guard('cro', relabel(r.payload, socialRanges), ['cur', 'prev']), tr && 'payload' in tr ? guard('crotrend', tr.payload) : null, end), stale: r.stale } } catch (e) { return { error: e instanceof Error ? e.message : String(e) } }
+    // The trend is checked on its own: a bad trend only blanks the Page types chart, never the whole section. A live
+    // trend must cover the dates it was asked for; the saved copy, its usual 150+ days.
+    let trend: unknown = null, trendError: string | null = null
+    if (tr && 'payload' in tr) {
+      try { trend = guard('crotrend', tr.payload, !offline && trendFrom ? [`${trendFrom}~${effEnd}`] : []) } catch (e) { trendError = e instanceof Error ? e.message : String(e) }
+    }
+    try { return { v: buildCro(guard('cro', relabel(r.payload, socialRanges), ['cur', 'prev']), trend, end), stale: r.stale, trendError } } catch (e) { return { error: e instanceof Error ? e.message : String(e) } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secRes.cro, secRes.crotrend, saved?.cro, saved?.crotrend, offline, croText, croTrendText, effEnd, socialRanges?.cur[0], socialRanges?.prev[0], socialRanges?.cur[1], socialRanges?.prev[1]])
   const tier4View = useMemo(() => {
@@ -670,7 +676,7 @@ function App() {
     : secProblem.cro && !croView ? <p className="text-[15px]" style={{ color: T.neg }}>{problemCopy(secProblem.cro).title}: {problemCopy(secProblem.cro).body}</p>
     : !croView ? <p className="text-[15px]" style={{ color: T.muted }}>{offline ? 'No saved copy of this section yet. It needs a Clay Sigma connection.' : 'Querying Sigma for landing-page conversion… this one scans site sessions and can take up to a minute.'}</p>
     : 'error' in croView ? <p className="text-[15px]" style={{ color: T.neg }}>{croView.error}</p>
-    : <CroView v={croView.v!} loading={croView.stale} range={socialRanges} grain={plan?.params.grain ?? 'week'} />
+    : <CroView v={croView.v!} loading={croView.stale} range={socialRanges} grain={plan?.params.grain ?? 'week'} trendError={croView.trendError ?? null} />
   const tier4Pane = route.tab !== 'workspaces' ? null
     : secProblem.tier4 && !tier4View ? <p className="text-[15px]" style={{ color: T.neg }}>{problemCopy(secProblem.tier4).title}: {problemCopy(secProblem.tier4).body}</p>
     : !tier4View ? <p className="text-[15px]" style={{ color: T.muted }}>{offline ? 'No saved copy of this section yet. It needs a Clay Sigma connection.' : 'Querying Sigma for Tier 4 hand-raisers… first load takes 10–30 seconds.'}</p>

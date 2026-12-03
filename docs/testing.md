@@ -8,6 +8,7 @@ documents: `ArtifactData list` of `cache`, `youtube`, `config` and `get` of `por
 |---|---|---|
 | Types and lint | `npx tsc --noEmit -p tsconfig.json` · `npx eslint artifact lib components` | Wiring and type errors |
 | Data contracts | run by the page, `refresh-cache.mjs pack` and the health check (lib/plg/contracts.ts) | Missing ranges or rows, impossible counts (conversions above visitors), wrong shape |
+| Queries and contracts | `npm run test:contracts` (also runs first in `test:e2e`) | A generated query that isn't valid SQL (saved copies and the live page's short-range queries); a contract that rejects a live result for the dates asked for, e.g. a 14-day Conversion trend |
 | Reconciliation | `npm run test:audit -- DB/cache DB/youtube` | Tiles ≠ tables ≠ funnels ≠ What moved; parts not summing to totals (channels, devices, landing pages, video rows, tiers) |
 | End to end | `npm run test:e2e -- DB` (add `--quick` for 2 presets) | Page or console errors, crashed sections, "NaN" / "undefined" / "Infinity" on screen, missing sections, on every tab × preset × comparison; plus broken saved copies (no database, corrupt part, missing part, a result breaking its contract) must show a message, not zeros |
 

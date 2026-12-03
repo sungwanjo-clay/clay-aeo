@@ -36,7 +36,7 @@ function Tile({ label, value, tip, children, muted }: { label: string; value: st
 const ppLine = (c: number | null, p: number | null) => <><PP c={c} p={p} /> <span style={{ color: T.muted }}>vs period before ({fmtPct(p, 1)})</span></>
 
 /** Conversion deep dive: every table, chart and tile follows the page-type filter in the section's sticky bar. */
-export default function CroView({ v, loading, range = null, grain = 'week' }: { v: CroData; loading?: boolean; range?: Ranges | null; grain?: Grain }) {
+export default function CroView({ v, loading, range = null, grain = 'week', trendError = null }: { v: CroData; loading?: boolean; range?: Ranges | null; grain?: Grain; trendError?: string | null }) {
   const [types, setTypes] = useState<string[]>([])
   const [geo, setGeo] = useState<'device' | 'country'>('device')
   const toggle = (t: string) => setTypes(x => (x.includes(t) ? x.filter(y => y !== t) : [...x, t]))
@@ -82,7 +82,7 @@ export default function CroView({ v, loading, range = null, grain = 'week' }: { 
 
       <WhatMoved insight={{ ...insight, title: 'What moved · conversion' }} />
 
-      <Trend v={v} types={types.length ? types.slice(0, 6) : DEFAULT_TREND} defaulted={!types.length} more={types.length > 6} range={range} grain={grain} />
+      <Trend v={v} types={types.length ? types.slice(0, 6) : DEFAULT_TREND} defaulted={!types.length} more={types.length > 6} range={range} grain={grain} trendError={trendError} />
 
       <SegTable title="By page type" sub="Where new visitors first land. Click a row to add it to the filter." rows={base.landing} total={base.total}
         selected={types} onPick={toggle} tierReady={tierReady} />
@@ -272,7 +272,7 @@ const METRIC: Record<Metric, { label: string; f: (s: Seg) => number | null; fmt:
 const LINE = ['#2F5BEA', '#C2410C', '#1F8A4C', '#7C3AED', '#B45309', '#0E7490']
 type Grain = 'day' | 'week' | 'month'
 type Ranges = { cur: [ISODate, ISODate]; prev: [ISODate, ISODate] }
-function Trend({ v, types, defaulted, more, range, grain }: { v: CroData; types: string[]; defaulted: boolean; more: boolean; range: Ranges | null; grain: Grain }) {
+function Trend({ v, types, defaulted, more, range, grain, trendError }: { v: CroData; types: string[]; defaulted: boolean; more: boolean; range: Ranges | null; grain: Grain; trendError: string | null }) {
   const [m, setM] = useState<Metric>('ws')
   const cur = range?.cur ?? null, prev = range?.prev ?? null
   // Comparison line only with one page type: two dashed lines per type would be unreadable.
@@ -306,7 +306,8 @@ function Trend({ v, types, defaulted, more, range, grain }: { v: CroData; types:
           {(Object.keys(METRIC) as Metric[]).map(k => <option key={k} value={k}>{METRIC[k].label}</option>)}
         </select>
       </div>
-      {!v.days ? <p className="text-[15px]" style={{ color: T.muted }}>Loading the trend…</p>
+      {trendError ? <p className="text-[15px]" style={{ color: T.neg }}>This chart’s data didn’t pass its check, so it isn’t shown ({trendError.replace(/^Data check failed: /, '')}). The rest of Conversion is unaffected.</p>
+        : !v.days ? <p className="text-[15px]" style={{ color: T.muted }}>Loading the trend…</p>
         : m === 'conv1d' && !v.days.some(r => r.s.w1 > 0) ? <p className="text-[15px]" style={{ color: T.muted }}>The 1-day conversion rate isn’t in this saved copy yet; it arrives with the next daily refresh (or connect Clay Sigma to load it now).</p>
         : !data.length ? <p className="text-[15px]" style={{ color: T.muted }}>{grain === 'week' ? 'No whole Mon–Sun week in these dates; switch the grain to Daily.' : 'No data for these page types and dates.'}</p> :
       <div className="h-[320px]">

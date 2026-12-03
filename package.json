@@ -9,7 +9,8 @@
     "lint": "eslint",
     "build:artifact": "node scripts/build-plg-artifact.mjs",
     "test:audit": "esbuild scripts/audit-dashboard.ts --bundle --platform=node --format=esm --outfile=dist/audit.mjs --tsconfig=tsconfig.json --log-level=error && node dist/audit.mjs",
-    "test:e2e": "node scripts/build-plg-artifact.mjs && node scripts/e2e-dashboard.mjs \"$PWD/dist/plg-artifact.html\""
+    "test:e2e": "npm run -s test:contracts && node scripts/build-plg-artifact.mjs && node scripts/e2e-dashboard.mjs \"$PWD/dist/plg-artifact.html\"",
+    "test:contracts": "esbuild tests/contracts.test.ts --bundle --platform=node --format=esm --outfile=dist/contracts.test.mjs --tsconfig=tsconfig.json --log-level=error --external:node-sql-parser && node dist/contracts.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.100.1",
@@ -33,6 +34,7 @@
     "esbuild": "^0.25.12",
     "eslint": "^9",
     "eslint-config-next": "16.2.1",
+    "node-sql-parser": "^5.3.4",
     "supabase": "^2.84.6",
     "tailwindcss": "^4",
     "typescript": "^5"

@@ -101,7 +101,14 @@ export function validate(name: Name, payload: unknown, ranges: string[] = []): V
       if (R.some(r => [r.n, r.a, r.p, r.x, r.q, r.w].some(x => !Number.isFinite(x)))) problems.push('non-numeric counts')
       if (R.some(r => [r.n, r.a, r.p, r.x, r.q, r.w].some(x => x < 0))) problems.push('negative counts')
       const days = new Set(R.map(r => r.b.slice(0, 10)))
-      if (days.size < 150) problems.push(`trend covers only ${days.size} days`)
+      // A live trend covers the dates asked for (pass them as one "from~to" range); a saved copy with no range must
+      // hold at least 150 days. Up to 2 days may be missing (the data end's own day, a quiet day).
+      const want = ranges.find(r => r.includes('~'))
+      if (want) {
+        const [from, to] = want.split('~'), span = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5) + 1
+        const inside = [...days].filter(d => d >= from && d <= to).length
+        if (inside < span - 2) problems.push(`trend covers ${inside} of the ${span} days asked for (${from} to ${to})`)
+      } else if (days.size < 150) problems.push(`trend covers only ${days.size} days`)
       const hp = new Map<string, number>()
       for (const r of R) if (r.d === 'Homepage') hp.set(r.b.slice(0, 10), r.a)
       const empty = [...days].filter(d => !(hp.get(d)! > 0))
