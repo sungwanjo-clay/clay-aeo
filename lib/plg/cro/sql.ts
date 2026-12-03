@@ -20,6 +20,9 @@
  * croSql rows (b = range label "<start>~<end>"): k, b, d, n, a, p, x, c, y, z, q, t
  *   all   d = ''                      n entry sessions (bots included), a new visitors, p workspaces, q new customers,
  *                                     t Tier 1–3 workspaces (non-personal domain whose Salesforce account is Tier 1–3),
+ *                                     w captured: new visitors whose first session created a workspace within 24 hours
+ *                                     (the workspace's attributed first-touch session is that session; same rule as
+ *                                     the trend's w), so capture rate = w ÷ a follows one group of visitors,
  *   lx    d = page type|channel       x CTA clickers within 1 day, c demo clickers, z self-serve clickers, y likely bots
  *   ld    d = page type|device        (channel and device are the session's; 'No session' without one)
  *   lz    d = page type|zone          n clicks, a clickers (motion split only in cta)
@@ -142,56 +145,60 @@ aw AS (
          CASE WHEN "found" IS NULL THEN 'No session' ELSE "ch" END AS "ch", CASE WHEN "found" IS NULL THEN 'Unknown' ELSE "dev" END AS "dev",
          CASE WHEN "found" IS NULL THEN '(no session)' ELSE ${label('"site"', '"p"')} END AS "p"
   FROM aw1
+),
+w1 AS (
+  SELECT DISTINCT ty."sid" FROM ty JOIN aw0 ON aw0."sid" = ty."sid"
+  WHERE ty."isnew" = 1 AND aw0."cts" >= ty."ts" - INTERVAL '1 minute' AND aw0."cts" < ty."ts" + INTERVAL '1 day'
 )`
 }
 /** Both populations in one fact table per range, so every key comes out as one row. */
 const unified = `u AS (
   SELECT sf."b", sf."lpt", sf."ch", sf."dev", sf."p", 1 AS "n", sf."isnew" AS "a", 0 AS "ws", sf."ck" AS "x", sf."dm" AS "c", sf."bot" AS "y", sf."ss" AS "z", 0 AS "cu",
-         sf."geo", 0 AS "t" FROM sf
+         sf."geo", 0 AS "t", sf."w" FROM sf
   UNION ALL
   SELECT rng."lbl", aw."lpt", aw."ch", aw."dev", aw."p", 0, 0,
          CASE WHEN aw."cday" BETWEEN rng."rs" AND rng."re" THEN 1 ELSE 0 END, 0, 0, 0, 0,
          CASE WHEN aw."iday" BETWEEN rng."rs" AND rng."re" THEN 1 ELSE 0 END,
-         aw."geo", CASE WHEN aw."cday" BETWEEN rng."rs" AND rng."re" THEN aw."t" ELSE 0 END
+         aw."geo", CASE WHEN aw."cday" BETWEEN rng."rs" AND rng."re" THEN aw."t" ELSE 0 END, 0
   FROM aw JOIN rng ON aw."cday" BETWEEN rng."rs" AND rng."re" OR aw."iday" BETWEEN rng."rs" AND rng."re"
 )`
-const M = `SUM("n"), SUM("a"), SUM("ws"), SUM("x"), SUM("c"), SUM("y"), SUM("z"), SUM("cu"), SUM("t")`
+const M = `SUM("n"), SUM("a"), SUM("ws"), SUM("x"), SUM("c"), SUM("y"), SUM("z"), SUM("cu"), SUM("t"), SUM("w")`
 
 export function croSql(ranges: readonly (readonly [ISODate, ISODate])[], dataEnd: ISODate): string {
   const from = [...ranges.map(r => r[0])].sort()[0]
   return `WITH rng AS (${rangeTable(ranges)}),
 ${sessionCtes(from, dataEnd)},
-sf AS (SELECT rng."lbl" AS "b", sx.* FROM sx JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"),
+sf AS (SELECT rng."lbl" AS "b", sx.*, CASE WHEN w1."sid" IS NULL THEN 0 ELSE 1 END AS "w" FROM sx JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re" LEFT JOIN w1 ON w1."sid" = sx."sid"),
 ${unified},
-pa AS (SELECT "b", "lpt", "p", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "pp", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("t") AS "t" FROM u GROUP BY "b", "lpt", "p"),
+pa AS (SELECT "b", "lpt", "p", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "pp", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("t") AS "t", SUM("w") AS "w" FROM u GROUP BY "b", "lpt", "p"),
 pth AS (SELECT pa.*, ROW_NUMBER() OVER (PARTITION BY "b" ORDER BY "a" DESC, "p") AS "rk",
             ROW_NUMBER() OVER (PARTITION BY "b", "lpt" ORDER BY "a" DESC, "p") AS "rkt" FROM pa WHERE "a" >= 1),
 g0 AS (SELECT "b", "geo", SUM("a") + SUM("ws") AS "s" FROM u GROUP BY "b", "geo"),
 gr AS (SELECT g0.*, ROW_NUMBER() OVER (PARTITION BY "b" ORDER BY "s" DESC, "geo") AS "rk" FROM g0),
 gt AS (SELECT u."b", CASE WHEN gr."rk" <= ${CRO.topCountries} THEN u."geo" ELSE 'Other' END AS "g", u."lpt",
-              SUM(u."n") AS "n", SUM(u."a") AS "a", SUM(u."ws") AS "ws", SUM(u."x") AS "x", SUM(u."c") AS "c", SUM(u."y") AS "y", SUM(u."z") AS "z", SUM(u."cu") AS "cu", SUM(u."t") AS "t"
+              SUM(u."n") AS "n", SUM(u."a") AS "a", SUM(u."ws") AS "ws", SUM(u."x") AS "x", SUM(u."c") AS "c", SUM(u."y") AS "y", SUM(u."z") AS "z", SUM(u."cu") AS "cu", SUM(u."t") AS "t", SUM(u."w") AS "w"
        FROM u JOIN gr ON gr."b" = u."b" AND gr."geo" = u."geo"
        GROUP BY u."b", CASE WHEN gr."rk" <= ${CRO.topCountries} THEN u."geo" ELSE 'Other' END, u."lpt")
-SELECT 'all' AS "k", "b", '' AS "d", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("t") AS "t"
+SELECT 'all' AS "k", "b", '' AS "d", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "p", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("t") AS "t", SUM("w") AS "w"
 FROM u GROUP BY "b"
 UNION ALL
 SELECT 'lx', "b", "lpt" || '|' || "ch", ${M} FROM u GROUP BY "b", "lpt", "ch"
 UNION ALL
 SELECT 'ld', "b", "lpt" || '|' || "dev", ${M} FROM u GROUP BY "b", "lpt", "dev"
 UNION ALL
-SELECT 'path', "b", "lpt" || '|' || "p", "n", "a", "pp", "x", "c", "y", "z", "q", "t" FROM pth WHERE "rk" <= ${CRO.topPaths} OR "rkt" <= ${CRO.topPathsPerType}
+SELECT 'path', "b", "lpt" || '|' || "p", "n", "a", "pp", "x", "c", "y", "z", "q", "t", "w" FROM pth WHERE "rk" <= ${CRO.topPaths} OR "rkt" <= ${CRO.topPathsPerType}
 UNION ALL
-SELECT 'lz', rng."lbl", sx."lpt" || '|' || neclk."zone", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0, 0
+SELECT 'lz', rng."lbl", sx."lpt" || '|' || neclk."zone", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0, 0, 0
 FROM neclk JOIN sx ON sx."sid" = neclk."sid" JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"
 GROUP BY rng."lbl", sx."lpt", neclk."zone"
 UNION ALL
-SELECT 'cta', rng."lbl", neclk."zone" || '|' || neclk."motion", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0, 0
+SELECT 'cta', rng."lbl", neclk."zone" || '|' || neclk."motion", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0, 0, 0
 FROM neclk JOIN sx ON sx."sid" = neclk."sid" JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"
 GROUP BY rng."lbl", neclk."zone", neclk."motion"
 UNION ALL
 SELECT 'lcp', "b", "g" || '#' || STRING_AGG("lpt" || '~' || CAST("n" AS string) || '~' || CAST("a" AS string) || '~' || CAST("ws" AS string) || '~' || CAST("x" AS string)
-         || '~' || CAST("c" AS string) || '~' || CAST("y" AS string) || '~' || CAST("z" AS string) || '~' || CAST("cu" AS string) || '~' || CAST("t" AS string), '|'),
-       0, 0, 0, 0, 0, 0, 0, 0, 0
+         || '~' || CAST("c" AS string) || '~' || CAST("y" AS string) || '~' || CAST("z" AS string) || '~' || CAST("cu" AS string) || '~' || CAST("t" AS string) || '~' || CAST("w" AS string), '|'),
+       0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 FROM gt GROUP BY "b", "g"`
 }
 
@@ -203,10 +210,6 @@ FROM gt GROUP BY "b", "g"`
  */
 export function croTrendSql(dataEnd: ISODate, from: ISODate = addDays(dataEnd, -(CRO.trendDays - 1))): string {
   return `WITH ${sessionCtes(from, dataEnd)},
-w1 AS (
-  SELECT DISTINCT ty."sid" FROM ty JOIN aw0 ON aw0."sid" = ty."sid"
-  WHERE ty."isnew" = 1 AND aw0."cts" >= ty."ts" - INTERVAL '1 minute' AND aw0."cts" < ty."ts" + INTERVAL '1 day'
-),
 ud AS (
   SELECT sx."day", sx."lpt", 1 AS "n", sx."isnew" AS "a", 0 AS "ws", sx."ck" AS "x", sx."dm" AS "c", sx."bot" AS "y", sx."ss" AS "z", 0 AS "cu",
          CASE WHEN w1."sid" IS NULL THEN 0 ELSE 1 END AS "w"

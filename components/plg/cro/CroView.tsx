@@ -46,6 +46,7 @@ export default function CroView({ v, loading, range = null, grain = 'week', tren
   const { cur, prev } = c.total
   const counts = new Map(base.landing.map(r => [r.id, r.cur.newVisitors]))
   const tierReady = v.all.cur.tier13 + v.all.prev.tier13 > 0
+  const capReady = v.all.cur.w1 + v.all.prev.w1 > 0
   const scope = types.length ? (types.length <= 3 ? types.join(' + ') : `${types.length} page types`) : 'All pages'
   return (
     <div className="flex flex-col gap-6 sm:gap-8 transition-opacity" style={{ opacity: loading ? 0.55 : 1 }} aria-busy={loading}>
@@ -85,11 +86,11 @@ export default function CroView({ v, loading, range = null, grain = 'week', tren
       <Trend v={v} types={types.length ? types.slice(0, 6) : DEFAULT_TREND} defaulted={!types.length} more={types.length > 6} range={range} grain={grain} trendError={trendError} />
 
       <SegTable title="By page type" sub="Where new visitors first land. Click a row to add it to the filter." rows={base.landing} total={base.total}
-        selected={types} onPick={toggle} tierReady={tierReady} />
+        selected={types} onPick={toggle} tierReady={tierReady} capReady={capReady} />
 
       <div className="grid gap-6 sm:gap-8 grid-cols-1 2xl:grid-cols-2">
-        <SegTable title="By channel" sub={`Channel of the first session · ${scope}.`} rows={c.channels} compact tierReady={tierReady} />
-        <SegTable title={geo === 'device' ? 'By device' : 'By country'} labelHead={geo === 'device' ? 'Device' : 'Country'} compact tierReady={tierReady}
+        <SegTable title="By channel" sub={`Channel of the first session · ${scope}.`} rows={c.channels} compact tierReady={tierReady} capReady={capReady} />
+        <SegTable title={geo === 'device' ? 'By device' : 'By country'} labelHead={geo === 'device' ? 'Device' : 'Country'} compact tierReady={tierReady} capReady={capReady}
           sub={geo === 'device' ? `Operating system of the first session · ${scope}.`
             : `IP country of the first session (workspaces: of their attributed session); each period’s top ${CRO.topCountries}, the rest in Other · ${scope}.`}
           rows={geo === 'device' ? c.devices : c.countries}
@@ -97,24 +98,26 @@ export default function CroView({ v, loading, range = null, grain = 'week', tren
           switcher={<Segmented ariaLabel="Breakdown" value={geo} onChange={setGeo} options={[{ id: 'device', label: 'Device' }, { id: 'country', label: 'Country' }]} />} />
       </div>
 
-      <SegTable title="Top entry pages" sub={`The 40 entry pages with the most new visitors in each period, plus each page type’s top 10 · ${scope}. Use it to find pages that bring traffic but don’t convert; sort by Tier 1–3 share for the pages that convert high-quality signups.`} rows={c.paths} paths tierReady={tierReady} />
+      <SegTable title="Top entry pages" sub={`The 40 entry pages with the most new visitors in each period, plus each page type’s top 10 · ${scope}. Use it to find pages that bring traffic but don’t convert; sort by Tier 1–3 share for the pages that convert high-quality signups.`} rows={c.paths} paths tierReady={tierReady} capReady={capReady} />
 
       <CtaZones c={c} filtered={types.length > 0} scope={scope} />
     </div>
   )
 }
 
-type SortKey = 'label' | 'visitors' | 'visD' | 'ws' | 'wsD' | 'cust' | 'custD' | 'conv' | 'convD' | 'tier' | 'ctr' | 'demo'
+type SortKey = 'label' | 'visitors' | 'visD' | 'ws' | 'wsD' | 'cust' | 'custD' | 'conv' | 'convD' | 'cap' | 'tier' | 'ctr' | 'demo'
 /** Change vs the period before, as a sortable value (null when there's nothing to compare against). */
 const chgOf = (c: number, p: number) => rel(c, p)
 function Chg({ c, p }: { c: number; p: number }) {
   const r = chgOf(c, p)
   return r == null ? <span style={{ color: T.faint }}>–</span> : <span style={{ ...mono, color: deltaColor(r) }}>{fmtPctSigned(r, 0)}</span>
 }
-function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, tierReady = true, switcher, labelHead, emptyText }: {
+function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, tierReady = true, capReady = true, switcher, labelHead, emptyText }: {
   title: string; sub: string; rows: SegRow[]; total?: { cur: Seg; prev: Seg }; compact?: boolean; paths?: boolean; selected?: string[]; onPick?: (id: string) => void
   /** Tier 1–3 counts are in this copy (older saved copies predate them). */
   tierReady?: boolean
+  /** Captured-visitor counts are in this copy. */
+  capReady?: boolean
   /** Rendered beside the title (e.g. a Device | Country switch). */
   switcher?: React.ReactNode
   /** Column header for the label column (defaults to the title without "By "). */
@@ -135,6 +138,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
       case 'custD': return chgOf(r.cur.customers, r.prev.customers)
       case 'conv': return convRate(r.cur)
       case 'convD': { const a = convRate(r.cur), b = convRate(r.prev); return a == null || b == null ? null : a - b }
+      case 'cap': return capReady ? conv1d(r.cur) : null
       case 'tier': return tierReady ? tierShare(r.cur) : null
       case 'ctr': return ctr(r.cur)
       case 'demo': return demoShare(r.cur)
@@ -172,6 +176,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
             {S('custD', 'Δ', true, 'New customers: change vs the period before')}
             {S('conv', 'WS / visitor', true, 'Workspaces ÷ new visitors, both in the period')}
             {S('convD', 'Δ', true, 'Change in workspaces per new visitor vs the period before, in percentage points')}
+            {S('cap', 'Capture rate', true, capReady ? 'Of the new visitors who first landed here, the share whose first visit created a workspace within 24 hours (the workspace is credited to that visit). Follows one group of people, unlike WS / visitor.' : 'Arrives with the next daily refresh (this saved copy predates it).')}
             {S('tier', 'Tier 1–3 share', true, tierReady ? 'Of these workspaces, the share on a non-personal email domain whose Salesforce account is Tier 1, 2 or 3. Sort by it to find pages that convert high-quality signups.' : 'Arrives with the next daily refresh (this saved copy predates it).')}
             {S('ctr', 'CTA CTR')}
             {!compact && S('demo', 'Demo share')}
@@ -194,6 +199,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
                   <td className={num}><Chg c={r.cur.customers} p={r.prev.customers} /></td>
                   <td className={num} style={cell}>{fmtPct(convRate(r.cur), 1)}</td>
                   <td className={num}><PP c={convRate(r.cur)} p={convRate(r.prev)} /></td>
+                  <td className={num} style={cell} title={capReady ? `${fmtInt(r.cur.w1)} of ${fmtInt(r.cur.newVisitors)} new visitors` : undefined}>{capReady && r.cur.newVisitors ? fmtPct(conv1d(r.cur), 1) : '–'}</td>
                   <td className={num} style={cell} title={tierReady ? `${fmtInt(r.cur.tier13)} of ${fmtInt(r.cur.converted)} workspaces` : undefined}>{tierReady ? fmtPct(tierShare(r.cur), 0) : '–'}</td>
                   <td className={num} style={cell}>{fmtPct(ctr(r.cur), 1)}</td>
                   {!compact && <td className={num} style={cell}>{fmtPct(demoShare(r.cur), 0)}</td>}
@@ -212,6 +218,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
                 <td className={num}><Chg c={total.cur.customers} p={total.prev.customers} /></td>
                 <td className={num} style={cell}>{fmtPct(convRate(total.cur), 1)}</td>
                 <td className={num}><PP c={convRate(total.cur)} p={convRate(total.prev)} /></td>
+                <td className={num} style={cell}>{capReady ? fmtPct(conv1d(total.cur), 1) : '–'}</td>
                 <td className={num} style={cell}>{tierReady ? fmtPct(tierShare(total.cur), 0) : '–'}</td>
                 <td className={num} style={cell}>{fmtPct(ctr(total.cur), 1)}</td>
                 <td className={num} style={cell}>{fmtPct(demoShare(total.cur), 0)}</td>

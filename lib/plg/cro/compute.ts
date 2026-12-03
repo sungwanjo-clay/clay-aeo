@@ -26,7 +26,7 @@ export function unpackCountries(rows: Row[]): Row[] {
     const i = r.d.indexOf('#'), geo = r.d.slice(0, i)
     return r.d.slice(i + 1).split('|').filter(Boolean).map(t => {
       const f = t.split('~'), n = (j: number) => Number(f[j]) || 0
-      return { k: 'lc', b: r.b, d: `${f[0]}|${geo}`, n: n(1), a: n(2), p: n(3), x: n(4), c: n(5), y: n(6), z: n(7), q: n(8), w: 0, t: n(9) }
+      return { k: 'lc', b: r.b, d: `${f[0]}|${geo}`, n: n(1), a: n(2), p: n(3), x: n(4), c: n(5), y: n(6), z: n(7), q: n(8), w: n(10), t: n(9) }
     })
   })
 }
@@ -42,7 +42,7 @@ export function parseCroRows(payload: unknown): Row[] {
 /** One segment's entry funnel for a period. */
 /** customers: of the converted, workspaces that have paid since (first invoice at any time up to now). */
 export type Seg = { entries: number; newVisitors: number; converted: number; customers: number; clickers: number; demo: number; selfServe: number; bots: number
-  /** New visitors whose first session created a workspace within 24 h (trend rows only; 0 elsewhere). */
+  /** New visitors whose first session created a workspace within 24 h (0 in copies saved before Dec 3). */
   w1: number
   /** Of `converted`, workspaces on a non-personal domain whose Salesforce account is Tier 1–3. */
   tier13: number }

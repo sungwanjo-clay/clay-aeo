@@ -159,6 +159,8 @@ export function validate(name: Name, payload: unknown, ranges: string[] = []): V
       for (const l of ranges) { const r = all.get(l); if (r && !(num(r, 'p') > 0)) problems.push(`no workspaces for ${l}`) }
       // Tier 1–3 workspaces are a subset of workspaces (copies before the t column skip this).
       if (ix('t') >= 0 && rows.some(r => str(r, 'k') !== 'lcp' && num(r, 't') > num(r, 'p'))) problems.push('a row with more Tier 1–3 workspaces than workspaces')
+      // Captured visitors (first session → workspace within 24 h) are a subset of new visitors.
+      if (ix('w') >= 0 && rows.some(r => str(r, 'k') !== 'lcp' && num(r, 'w') > num(r, 'a'))) problems.push('a row with more captured visitors than new visitors')
       // Countries (packed per range × country) add up to each range's new visitors and workspaces.
       const geo = rows.filter(r => str(r, 'k') === 'lcp')
       if (geo.length) for (const l of ranges) {
