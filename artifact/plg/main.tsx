@@ -313,6 +313,11 @@ function App() {
   // permission request can wait for minutes). Show the saved default view; live data replaces it if it arrives later.
   const [waitedOut, setWaitedOut] = useState(false)
   useEffect(() => { const t = setTimeout(() => setWaitedOut(true), 12_000); return () => clearTimeout(t) }, [])
+  // The VC and Partners company rows read their account detail live, by domain.
+  const portfolioQuery = useMemo(() => (mcp ? async (sql: string) => {
+    const res = await mcp.callTool(SIGMA.server, 'query', { query: { type: 'connection', connectionId: SIGMA.connectionId, sql } })
+    return (res as any)?.payload
+  } : undefined), [mcp])
   const sigmaDown = mcp === null || (!result && (!!problem || waitedOut))
   const offline = sigmaDown && !!saved?.main
   const effEnd = offline ? saved!.main!.dataEnd : dataEnd
@@ -716,7 +721,7 @@ function App() {
       tab={route.tab}
       aeo={route.tab === 'aeo' ? <AeoView data={aeo} db={db} /> : null}
       startup={startupPane}
-      portfolio={route.tab === 'portfolio' ? <PortfolioView data={portfolio}
+      portfolio={route.tab === 'portfolio' ? <PortfolioView data={portfolio} query={portfolioQuery}
         onExport={downloads ? async (filename, csv) => { await downloads.save({ filename, data: new Blob([csv], { type: 'text/csv' }) }) } : undefined} /> : null}
       onTab={t => go(t, route.channel)}
       socialSubtitle={route.channel === 'peter' ? 'Peter Kang’s YouTube channel (@peterfromclay)'

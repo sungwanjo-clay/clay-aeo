@@ -53,7 +53,7 @@ export type CompanyRow = {
   firms: string[]          // firm_ids
   cuts: Cut[]
   inDenominator: boolean
-  notCountedReason?: 'in_review' | 'workspace_match_only' | 'not_verified'
+  notCountedReason?: 'in_review' | 'workspace_match_only' | 'not_verified' | 'not_in_portfolio'
   lookup: LookupStatus | null       // null for companies outside the snapshot
   hasWorkspace: boolean | null      // null = unknown
   workspaces: number | null
@@ -147,13 +147,13 @@ export function recentlyFunded(r: CompanyRow, asOf: string | null): boolean {
   return r.lastRoundAt >= d.toISOString().slice(0, 10)
 }
 
-export function filterCompanies(rows: CompanyRow[], o: { cut: CutFilter; firmId: string | null; status: StatusFilter; q: string; asOf?: string | null }) {
+export function filterCompanies(rows: CompanyRow[], o: { cut: CutFilter; firmId: string | null; status: StatusFilter; q: string; asOf?: string | null; allRows?: boolean }) {
   const q = o.q.trim().toLowerCase()
   return rows.filter(r => {
     if (o.firmId ? !r.firms.includes(o.firmId) : o.cut !== 'all' && !r.cuts.includes(o.cut)) return false
     if (q && !(r.name.toLowerCase().includes(q) || (r.domain ?? '').includes(q))) return false
     switch (o.status) {
-      case 'All': return r.inDenominator
+      case 'All': return o.allRows || r.inDenominator   // allRows: a named list shows every member, counted or not
       case 'Not on Clay': return r.inDenominator && r.hasWorkspace === false
       case 'Recently funded · not on Clay': return r.inDenominator && r.hasWorkspace === false && recentlyFunded(r, o.asOf ?? null)
       case 'With a workspace': return r.inDenominator && r.hasWorkspace === true

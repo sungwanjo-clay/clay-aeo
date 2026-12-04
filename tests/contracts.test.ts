@@ -17,6 +17,9 @@ import { addDays, type ISODate } from '@/lib/plg/dates'
 import { fiscalQuarter, fiscalYearStart } from '@/lib/plg/fiscal'
 import { presetRange } from '@/lib/plg/range'
 import { DEFAULT_QUARTERS } from '@/lib/plg/config'
+import { detailSql, parseDetail } from '@/lib/plg/portfolio/detail'
+import { LISTS, countsOf, listRows, lookupDomains } from '@/lib/plg/portfolio/lists'
+import type { CompanyRow } from '@/lib/plg/portfolio/data'
 
 const { Parser } = createRequire(import.meta.url)('node-sql-parser') as typeof import('node-sql-parser')
 let fails = 0, checks = 0
@@ -73,6 +76,36 @@ for (const q of DEFAULT_QUARTERS) { const f = fiscalQuarter(q.start as ISODate);
 for (const [d, s0] of [['2026-12-01', '2026-11-01'], ['2027-01-20', '2026-11-01'], ['2027-03-10', '2027-02-01'], ['2026-09-30', '2026-08-01']] as const)
   check(`[fiscal] Quarter to date on ${d} starts ${s0}`, presetRange('qtd', d as ISODate, []).start === s0, presetRange('qtd', d as ISODate, []).start)
 check('[fiscal] Year to date on Dec 1, 2026 starts Feb 1, 2026', presetRange('ytd', '2026-12-01' as ISODate, []).start === '2026-02-01')
+
+// 4. VC and Partners: named lists and the company detail query.
+{
+  parses('portfolio company detail', detailSql(['example.com', 'example.io']))
+  let threw = false; try { detailSql(["x.com') OR 1=1 --"]) } catch { threw = true }
+  check('[detail] refuses a domain that is not a plain hostname', threw)
+  check('[lists] Top 20 and Extended both loaded', LISTS.top20.length >= 20 && LISTS.extended.length >= 100, `${LISTS.top20.length} / ${LISTS.extended.length}`)
+  check('[lists] every list domain is lowercase and bare', [...LISTS.top20, ...LISTS.extended].every(e => e.domains.length > 0 && e.domains.every(d => /^[a-z0-9.-]+\.[a-z]+$/.test(d))))
+  const base: CompanyRow = { id: 'c1', name: 'Supabase', domain: 'supabase.com', firms: ['f1'], cuts: ['partnered'], inDenominator: true, lookup: 'ok' as CompanyRow['lookup'], hasWorkspace: true, workspaces: 2,
+    everPaid: true, payingNow: true, redemption: 'not_connected', eligibleToDate: false, stage: null, lastRoundAt: null, payingArr: 1000 }
+  const sup = LISTS.top20.find(e => e.domains.includes('supabase.com')) ? 'top20' : 'extended'
+  const lr = listRows(sup, [base])
+  check('[lists] a portfolio company matched by an alias domain is one row, not a placeholder', lr.inPortfolio === 1 && lr.rows.some(r => r.id === 'c1'))
+  check('[lists] companies outside the portfolio become placeholder rows', lr.rows.filter(r => r.notCountedReason === 'not_in_portfolio').length === LISTS[sup].length - 1)
+  check('[lists] lookupDomains adds the list alias', lookupDomains(base).includes('supabase.io'))
+  const ct = countsOf(lr.rows)
+  check('[lists] strip counts only counted list members', ct.portfolio === 1 && ct.paying_now === 1 && ct.paying_arr_usd === 1000)
+  const d = parseDetail({ columns: ['k', 'ord', ...Array.from({ length: 13 }, (_, i) => `c${i + 1}`)], rows: [
+    ['acct', 1, '001', 'Acme', 'Integration User', 'Pat', null, 'San Francisco', 'California', 'United States', 'Shipping', 'Tier 2', 'Customer', 'Customer', '2026-12-01'],
+    ['tp', 2, '2026-12-01 10:00:00', 'Lee', 'Manager', 'Webinar Form Fill', 'not applicable', 'Influencer: Internal', 'unknown', null, null, null, null, 'not applicable', 'Clay Website'],
+    ['tp', 1, '2026-12-02 10:00:00', 'Lee', 'Manager', 'Demo Form Fill', 'Demo', 'Paid Ads: Meta', 'Sales Assist', null, null, '2026-12-03 00:00:00', 'Sam', null, null],
+    ['uc', 0, 'TAM sourcing', '10', '2026-11-01', '2026-12-01', '1', 'data_foundation', null, null, null, null, null, null, null],
+    ['uc', 0, 'CRM enrichment', '90', '2026-09-01', '2026-12-01', '1', null, null, null, null, null, null, null, null],
+    ['cov', 0, '1', '90', '0.9', '2026-12-01', null, null, null, null, null, null, null, null, null],
+  ] })
+  check('[detail] placeholder owners are dropped, HQ kept', d.accounts[0]?.owner === null && d.accounts[0]?.gtme === 'Pat' && d.accounts[0]?.city === 'San Francisco')
+  check('[detail] "not applicable" and "unknown" read as blank', d.touches.find(t => t.type === 'Webinar Form Fill')?.offer === null && d.touches.find(t => t.type === 'Webinar Form Fill')?.qualification === null)
+  check('[detail] touches newest first, meeting date kept', d.touches[0]?.type === 'Demo Form Fill' && d.touches[0]?.meetingAt === '2026-12-03')
+  check('[detail] use cases sorted by days adopted', d.useCases[0]?.label === 'CRM enrichment' && d.coverage?.workspaces === 1)
+}
 
 console.log(`${checks - fails} of ${checks} checks passed`)
 process.exit(fails ? 1 : 0)

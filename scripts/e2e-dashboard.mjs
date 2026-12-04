@@ -136,6 +136,53 @@ for (const [name, d, expect, hash = ''] of scenarios) {
   if (!expect.test(r.text)) fail(`scenario ${name}`, `page didn’t say what’s wrong (expected ${expect})`)
 }
 
+// 3. VC and Partners: the Top 20 quick filter narrows the companies, and a company row opens its live account detail
+// (Sigma mocked with a made-up account; the real query is checked in tests/contracts.test.ts).
+if (docs['portfolio/meta']) {
+  const where = 'scenario portfolio list + company detail'
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
+  const errors = []
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|favicon/.test(m.text())) errors.push(`console: ${m.text().slice(0, 200)}`) })
+  await page.addInitScript(d => {
+    const snap = k => (d[k] ? { exists: true, data: () => d[k] } : { exists: false, data: () => undefined })
+    const cols = ['k', 'ord', ...Array.from({ length: 13 }, (_, i) => `c${i + 1}`)]
+    const row = (...v) => [...v, ...Array(15 - v.length).fill(null)]
+    const detail = { columns: cols, rows: [
+      row('acct', 1, '001TEST', 'Test Co', 'Alex Owner', 'Gia Engineer', 'Sam Strategist', 'Austin', 'Texas', 'United States', 'Shipping', 'Tier 2', 'Customer', 'Customer', '2026-12-01'),
+      row('tp', 1, '2026-11-20 10:00:00', 'Pat Lead', 'Director', 'Webinar Form Fill', 'Test webinar', 'Influencer: Internal', 'Sales Assist', 'Alex Owner'),
+      row('tp', 2, '2026-06-01 10:00:00', 'Pat Lead', 'Director', 'Demo Form Fill', 'Test demo', 'Paid Ads: Meta', 'Disqualified', 'Alex Owner', 'Disqualified', '2026-06-03 00:00:00', 'Alex Owner'),
+      row('act', 1, '2026-12-01', '[Gong Out] Test follow-up', 'Email', 'Alex Owner'),
+      row('opp', 1, '2026-01-01 00:00:00', 'Test Co renewal', '1. Open Renewal', '1000', 'Renewal', '2027-01-01', 'false', 'false', 'Gia Engineer', 'GS'),
+      row('uc', 0, 'TAM sourcing', '80', '2026-09-01', '2026-12-01', '1', 'data_foundation'),
+      row('cov', 0, '2', '85', '0.9', '2026-12-01'),
+    ] }
+    window.claude = { use: async n => n === 'db' ? { doc: k => ({ get: async () => snap(k), set: async () => { throw new Error('read-only viewer') } }),
+      collection: c => ({ get: async () => { const docs = Object.keys(d).filter(k => k.startsWith(c + '/')).map(k => ({ id: k.slice(c.length + 1), exists: true, data: () => d[k] })); return { docs, size: docs.length, empty: !docs.length } } }) }
+      : n === 'mcp' ? { callTool: async (_s, _t, input) => (/USECASE_WORKSPACE|7821001c/.test(input?.query?.sql ?? '') || /"acct"|acct AS/.test(input?.query?.sql ?? '') ? { payload: detail } : Promise.reject(new Error('not mocked'))),
+        watchTool: (_s, _t, _i, cb) => { setTimeout(() => cb({ type: 'error', error: { code: 'not_mocked', message: 'not mocked' } }), 10); return () => {} } } : null }
+  }, docs)
+  await page.goto(`file://${html}#portfolio`)
+  await page.waitForTimeout(4000)
+  const top = page.getByRole('button', { name: 'Top 20', exact: true }).first()
+  if (!(await top.count())) fail(where, 'no Top 20 quick filter')
+  else {
+    await top.click(); await page.waitForTimeout(600)
+    let text = await page.locator('body').innerText()
+    if (!/Top 20[\s\S]{0,10}: \d+ of \d+ companies are in the verified portfolio/.test(text)) fail(where, 'Top 20 note missing')
+    const n = Number((text.match(/\n([\d,]+) compan(y|ies)/) ?? [])[1]?.replace(/,/g, ''))
+    if (!(n >= 20 && n <= 25)) fail(where, `Top 20 should list about 20 companies, lists ${n}`)
+    await page.locator('tr[aria-expanded]').first().click(); await page.waitForTimeout(800)
+    text = await page.locator('body').innerText()
+    for (const want of ['Alex Owner', 'Austin, Texas', 'TAM sourcing', 'Touchpoint trail', 'Test demo', 'Test follow-up', 'Test Co renewal']) if (!text.includes(want)) fail(where, `detail missing “${want}”`)
+    if (text.indexOf('Test demo') > text.indexOf('Test webinar')) fail(where, 'trail should run oldest first (form fill down to latest)')
+    const bad = text.match(BAD_TEXT); if (bad) fail(where, `text shows "${bad[0]}"`)
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/portfolio-detail.png`, fullPage: false })
+  }
+  for (const e of errors) if (!/not mocked/.test(e)) fail(where, e)
+  runs++; await page.close()
+}
+
 await browser.close()
 console.log(`${runs} page loads, ${failures} failures`)
 process.exit(failures ? 1 : 0)

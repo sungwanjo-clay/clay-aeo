@@ -8,7 +8,7 @@
  * Data: the Supabase reporting views (via scripts/sync-portfolio.mjs → artifact db `portfolio/*`),
  * as of the last complete weekly snapshot. Clay does the Snowflake lookup; this tab doesn't query Sigma.
  */
-import { useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import WhatMoved from '../WhatMoved'
 import ProgressChart, { type ProgressMetric } from '../ProgressChart'
 import { addDays, fmtShort, mondayOf } from '@/lib/plg/dates'
@@ -18,6 +18,8 @@ import {
   type CompanyRow, type Counts, type CutFilter, type PortfolioData, type PortfolioMeta, type StatusFilter, SOURCE_LABEL,
   portfolioInsight,
 } from '@/lib/plg/portfolio/data'
+import { LIST_IDS, LIST_LABEL, LISTS, countsOf, listRows, lookupDomains, type ListId } from '@/lib/plg/portfolio/lists'
+import CompanyDetail, { type QueryFn } from './CompanyDetail'
 
 const th = 'px-3 py-3 text-[12px] font-medium uppercase whitespace-nowrap'
 const head = { color: T.muted, letterSpacing: '0.12em', fontFamily: T.mono, borderBottom: `1px solid ${T.border}` } as const
@@ -275,7 +277,22 @@ const TIER_MATCH: Record<TierFilter, (t: string | null | undefined) => boolean> 
   none: t => !t,
 }
 
-export default function PortfolioView({ data, onExport }: { data: PortfolioData | null | undefined; onExport?: (filename: string, csv: string) => Promise<void> }) {
+const LIST_KEY = 'plg.portfolio.list'
+
+export default function PortfolioView({ data, onExport, query }: { data: PortfolioData | null | undefined; onExport?: (filename: string, csv: string) => Promise<void>; query?: QueryFn }) {
+  // A named account list from the Q4 Startup SLG sheet narrows the numbers and companies to its members. Remembered per viewer.
+  const [listId, setListIdRaw] = useState<ListId | null>(null)
+  useEffect(() => { try { const v = localStorage.getItem(LIST_KEY); if (v && (LIST_IDS as string[]).includes(v)) setListIdRaw(v as ListId) } catch { /* storage blocked */ } }, [])
+  const [open, setOpen] = useState<string | null>(null)
+  // The expanded row stays inside the visible part of the wide, horizontally scrolling table.
+  const coBox = useRef<HTMLDivElement | null>(null)
+  const [coW, setCoW] = useState(0)
+  useEffect(() => {
+    const el = coBox.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setCoW(el.clientWidth)); ro.observe(el); setCoW(el.clientWidth)
+    return () => ro.disconnect()
+  })
   const [cut, setCut] = useState<CutFilter>('all')
   const [firmId, setFirmId] = useState<string | null>(null)
   const [step, setStep] = useState<StepId | null>(null)
@@ -332,8 +349,10 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
     return meta.firms.filter(f => (cut === 'all' || f.partnership_cut === cut) && !has.has(f.firm_id)).length
   }, [meta, latest, cut])
 
-  const c = meta ? countsFor(meta, latest, cut, firmId) : null
-  const p = meta ? countsFor(meta, meta.previous, cut, firmId) : null
+  const named = useMemo(() => (data && listId ? listRows(listId, data.companies) : null), [data, listId])
+  const namedScoped = useMemo(() => (named ? filterCompanies(named.rows, { cut, firmId, status: 'All', q: '', asOf: latest, allRows: true }) : null), [named, cut, firmId, latest])
+  const c = named ? countsOf(namedScoped!) : meta ? countsFor(meta, latest, cut, firmId) : null
+  const p = named ? null : meta ? countsFor(meta, meta.previous, cut, firmId) : null
   // Firms with companies in the current cut, for the Companies card's firm picker (count = companies listed).
   const firmOptions = useMemo(() => {
     if (!data) return [] as { id: string; n: number }[]
@@ -344,7 +363,7 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
   }, [data, cut, latest, firmName, firmsById])
   const list = useMemo(() => {
     if (!data) return []
-    const rows = filterCompanies(data.companies, { cut, firmId, status, q, asOf: latest }).filter(r => TIER_MATCH[tier](r.salesTier))
+    const rows = filterCompanies(named ? named.rows : data.companies, { cut, firmId, status, q, asOf: latest, allRows: !!named }).filter(r => TIER_MATCH[tier](r.salesTier))
     const val = (r: CompanyRow): unknown => {
       switch (coSort.key) {
         case 'name': return r.name.toLowerCase()
@@ -364,7 +383,7 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
       }
     }
     return [...rows].sort((a, b) => cmp(val(a), val(b), coSort.dir) || a.name.localeCompare(b.name))
-  }, [data, cut, firmId, status, q, tier, latest, coSort])
+  }, [data, named, cut, firmId, status, q, tier, latest, coSort])
 
   // Sums over every company the filters match (all pages). With no search and status All this is the cut's (or firm's) total:
   // the same rule as the tiles and the Firms table total, each company once.
@@ -430,11 +449,24 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
   )
 
   const setCutAndReset = (v: CutFilter) => { setCut(v); setFirmId(null); setShown(PAGE) }
+  const setListId = (v: ListId | null) => { setListIdRaw(v); setShown(PAGE); setOpen(null); try { v ? localStorage.setItem(LIST_KEY, v) : localStorage.removeItem(LIST_KEY) } catch { /* storage blocked */ } }
+  const listSwitch = (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Account list">
+      {LIST_IDS.map(id => (
+        <button key={id} type="button" aria-pressed={listId === id} onClick={() => setListId(listId === id ? null : id)}
+          title={`Only the ${LISTS[id].length} companies on the “${LIST_LABEL[id]}” tab of the Q4 Startup SLG sheet`}
+          className="rounded-full px-3 py-1.5 text-[13px]"
+          style={{ background: listId === id ? T.pos : '#fff', color: listId === id ? '#fff' : T.ink, border: `1px solid ${listId === id ? T.pos : T.border}` }}>
+          {LIST_LABEL[id]}
+        </button>
+      ))}
+    </div>
+  )
   const pickStep = (s: StepId | null) => { setStep(s); setStatus(s ? STEP_FILTER[s] : 'All'); setShown(PAGE) }
   const pickFirm = (id: string | null) => { setFirmId(id); setShown(PAGE) }
   const doExport = async () => {
     if (!onExport || !latest) return
-    const name = `portfolio-${latest}-${firmId ? firmName(firmId).toLowerCase().replace(/[^a-z0-9]+/g, '-') : cut}-${status.toLowerCase().replace(/[^a-z0-9]+/g, '-')}${tier === 'all' ? '' : '-' + tier}.csv`
+    const name = `portfolio-${latest}-${listId ? listId + '-' : ''}${firmId ? firmName(firmId).toLowerCase().replace(/[^a-z0-9]+/g, '-') : cut}-${status.toLowerCase().replace(/[^a-z0-9]+/g, '-')}${tier === 'all' ? '' : '-' + tier}.csv`
     try { await onExport(name, csvOf(list, firmName)); setExportMsg(null) } catch { setExportMsg('Export was cancelled or isn’t available here.') }
   }
 
@@ -446,6 +478,7 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
       <div className="flex flex-wrap items-center gap-3">
         <Segmented ariaLabel="Firm cut" value={cut} onChange={setCutAndReset}
           options={(['all', 'partnered', 'not_partnered', 'pending'] as CutFilter[]).map(id => ({ id, label: CUT_LABEL[id] }))} />
+        {listSwitch}
         <label className="inline-flex items-center gap-2 text-[14px]" style={{ color: T.muted }}>
           Firm
           <select value={firmId ?? ''} onChange={e => pickFirm(e.target.value || null)} disabled={!firmRows.length}
@@ -476,8 +509,9 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
           {c ? <Strip c={c} p={p} eligibilityConnected={meta.eligibilityConnected} arrConnected={meta.arrConnected} churnConnected={meta.churnConnected} selected={step} onSelect={pickStep} />
             : <p className="text-[15px]" style={{ color: T.muted }}>No verified portfolio companies for {firmId ? firmName(firmId) : CUT_LABEL[cut].toLowerCase()} in this week.</p>}
           <p className="text-[14px]" style={{ color: T.muted }}>
+            {named && listId ? <><b style={{ color: T.ink }}>{LIST_LABEL[listId]}</b>: {fmtInt(named.inPortfolio)} of {fmtInt(LISTS[listId].length)} companies are in the verified portfolio{cut !== 'all' || firmId ? ' (before the firm filter)' : ''}; the numbers count those. <button type="button" className="underline" onClick={() => setListId(null)}>Show every company</button>. </> : null}
             {firmId ? <>Showing {firmName(firmId)}. <button type="button" className="underline" onClick={() => pickFirm(null)}>Show the whole cut</button>. </> : null}
-            Click a number to list exactly those companies below. Penetration is over the whole verified portfolio; redemption only over companies confirmed eligible.
+            Click a number to list exactly those companies below; click a company to open its account, use cases and touchpoints. Penetration is over the whole verified portfolio; redemption only over companies confirmed eligible.
           </p>
         </section>
 
@@ -488,6 +522,7 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
           <H2>Firms</H2>
           {stickyBar(<>
             {cutSwitch}
+            {listSwitch}
             <span className="text-[13px]" style={{ ...mono, color: T.muted }}>{fmtInt(sortedFirmRows.length)} {sortedFirmRows.length === 1 ? 'firm' : 'firms'}</span>
             {firmId && <button type="button" onClick={() => pickFirm(null)} className="rounded-full px-3 py-1.5 text-[13px]"
               style={{ background: '#E8F6F8', color: T.ink, border: `1px solid ${T.pos}` }}>{firmName(firmId)} ✕</button>}
@@ -567,6 +602,7 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
           </div>
           {stickyBar(<>
             {cutSwitch}
+            {listSwitch}
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by Salesforce sales tier">
               {TIER_FILTERS.map(f => (
                 <button key={f.id} type="button" title={f.title} aria-pressed={tier === f.id}
@@ -596,13 +632,15 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
             {meta.churnConnected && listArr.churned > 0 && <> · {fmtInt(listArr.churned)} churned · <b style={{ color: T.ink }}>{fmtUsd(listArr.churnArr)}</b> churned ARR</>}
           </p>
           {exportMsg && <p className="text-[13px]" style={{ color: T.neg }}>{exportMsg}</p>}
-          <div className="overflow-auto max-h-[620px]" style={{ overscrollBehavior: 'contain' }}><table className="w-full min-w-[1120px] text-[15px]" style={{ color: T.ink }}>
+          <div ref={coBox} className="overflow-auto max-h-[620px]" style={{ overscrollBehavior: 'contain' }}><table className="w-full min-w-[1120px] text-[15px]" style={{ color: T.ink }}>
             <Head cols={COMPANY_COLS} sort={coSort} onSort={s => { setCoSort(s); setShown(PAGE) }} />
             <tbody>
-              {list.length ? list.slice(0, shown).map(r => (
-                <tr key={r.id} style={{ borderBottom: `1px solid ${T.border}` }}>
-                  <td className="px-3 py-3"><p className="font-semibold">{r.name}</p><p className="text-[13px]" style={{ ...mono, color: T.muted }}>{r.domain ?? 'stealth · no domain'}</p></td>
-                  <td className="px-3 py-3 text-[14px]">{r.firms.map(firmName).join(', ')}</td>
+              {list.length ? list.slice(0, shown).map(r => { const isOpen = open === r.id; return (
+                <Fragment key={r.id}>
+                <tr onClick={() => setOpen(isOpen ? null : r.id)} className="cursor-pointer" aria-expanded={isOpen}
+                  style={{ borderBottom: isOpen ? 'none' : `1px solid ${T.border}`, background: isOpen ? '#E8F6F8' : undefined }}>
+                  <td className="px-3 py-3"><p className="font-semibold"><span aria-hidden className="inline-block w-4 text-[11px]" style={{ color: T.muted }}>{isOpen ? '▾' : '▸'}</span>{r.name}</p><p className="text-[13px]" style={{ ...mono, color: T.muted }}>{r.domain ?? 'stealth · no domain'}</p></td>
+                  <td className="px-3 py-3 text-[14px]">{r.notCountedReason === 'not_in_portfolio' ? <span style={{ color: T.faint, fontStyle: 'italic' }}>Not in portfolio</span> : r.firms.map(firmName).join(', ')}</td>
                   <td className="px-3 py-3 text-[14px] whitespace-nowrap">{coType(r) ?? <span style={{ color: T.faint }}>–</span>}</td>
                   <td className="px-3 py-3 text-[14px] whitespace-nowrap">{coCut(r).label}</td>
                   <td className={`${num} font-semibold`} style={mono}>{!meta.arrConnected || !r.inDenominator ? <span style={{ color: T.faint }}>–</span> : r.payingArr ? fmtUsd(r.payingArr) : <span style={{ color: T.faint }}>$0</span>}</td>
@@ -624,9 +662,15 @@ export default function PortfolioView({ data, onExport }: { data: PortfolioData 
                   <td className="px-3 py-3 text-[14px]">{r.stage ?? <span style={{ color: T.faint }}>–</span>}</td>
                   <td className="px-3 py-3 text-[14px] whitespace-nowrap">{r.lastRoundAt ? fmtDate(r.lastRoundAt) : <span style={{ color: T.faint }}>–</span>}</td>
                   <td className="px-3 py-3 text-[14px] whitespace-nowrap">{r.inDenominator ? 'Yes'
-                    : <span style={{ color: T.muted }}>{r.notCountedReason === 'in_review' ? 'No · still being verified' : r.notCountedReason === 'workspace_match_only' ? 'No · only matched to our workspaces' : 'No · not verified'}</span>}</td>
+                    : <span style={{ color: T.muted }}>{r.notCountedReason === 'not_in_portfolio' ? 'No · not in a tracked portfolio' : r.notCountedReason === 'in_review' ? 'No · still being verified' : r.notCountedReason === 'workspace_match_only' ? 'No · only matched to our workspaces' : 'No · not verified'}</span>}</td>
                 </tr>
-              )) : <tr><td colSpan={COMPANY_COLS.length} className="px-3 py-4 text-[14px]" style={{ color: T.muted }}>No companies match these filters.</td></tr>}
+                {isOpen && <tr style={{ borderBottom: `1px solid ${T.border}`, background: '#F4FAFB' }}>
+                  <td colSpan={COMPANY_COLS.length} className="px-3 pb-4">
+                    <div className="sticky left-3" style={{ width: coW ? coW - 24 : '100%' }}><CompanyDetail domains={lookupDomains(r)} query={query} name={r.name} /></div>
+                  </td>
+                </tr>}
+                </Fragment>
+              ) }) : <tr><td colSpan={COMPANY_COLS.length} className="px-3 py-4 text-[14px]" style={{ color: T.muted }}>No companies match these filters.</td></tr>}
             </tbody>
             {meta.arrConnected && listArr.n > 0 && (
               <tfoot className="sticky bottom-0 z-10"><tr style={{ borderTop: `2px solid ${T.ink}`, background: '#F7F6F2', boxShadow: `0 -1px 0 ${T.ink}` }}>
