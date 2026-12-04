@@ -28,9 +28,14 @@ export type Placement = {
 }
 export type VideoMeta = { title: string; channelId: string; channel: string; published: string; secs: number; views: number; likes: number; comments: number; chapters: number; clayLine: number | null; links: number; chars: number }
 export type ChannelMeta = { title: string; subs: number | null; videos: number | null; median: number | null; sample: number }
+export type Candidate = { vid: string; creator: string | null; title: string; live: string; token: string; views: number; known: boolean }
 export type CreatorsDoc = {
-  fetchedAt: string; sheetAsOf?: string | null; placements: Placement[]; daily: Record<string, [string, number | null, number | null, number | null, number | null][]>
-  videos: Record<string, VideoMeta>; channels: Record<string, ChannelMeta>; tags?: Record<string, string> | null; thumbParts?: number
+  /** fetchedAt: YouTube side last refreshed (daily); listAt: placement list last imported from the program sheet. */
+  fetchedAt: string; listAt?: string; sheetAsOf?: string | null; placements: Placement[]; daily: Record<string, [string, number | null, number | null, number | null, number | null][]>
+  videos: Record<string, VideoMeta>; channels: Record<string, ChannelMeta>
+  /** Newer videos on program channels that link to Clay but aren't in the sheet (scripts/sync-creators.mjs). */
+  candidates?: Candidate[]
+  tags?: Record<string, string> | null; thumbParts?: number
 }
 
 export type Wk = { vis: number; ws: number; t13: number; act: number; mat: number; paid: number }
@@ -100,7 +105,7 @@ export type Factor = { factor: string; worked: string; failed: string }
 export type FunnelStep = { label: string; value: number | null; note: string; owner: string; of?: { label: string; value: number } }
 
 export type CreatorsData = {
-  dataEnd: string; fetchedAt: string
+  dataEnd: string; fetchedAt: string; listAt: string; candidates: Candidate[]
   scan: ScanDoc | null
   recs: Rec[]
   /** Ideas recommended last week and not this week (labels). */
@@ -543,7 +548,7 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
 
   const rd = recommend(scan, themes, facts)
   return {
-    dataEnd, fetchedAt: doc.fetchedAt, scan, ...rd, learnings: learn(scan, themes, facts, rd.recs), rows, videos: live, themes, factors, takeaway,
+    dataEnd, fetchedAt: doc.fetchedAt, listAt: doc.listAt ?? doc.fetchedAt, candidates: doc.candidates ?? [], scan, ...rd, learnings: learn(scan, themes, facts, rd.recs), rows, videos: live, themes, factors, takeaway,
     worked, failed, medianPerK, program, all, programShare: all.ws ? program.ws / all.ws : null, funnel, unmapped, reconcile,
   }
 }

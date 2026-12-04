@@ -759,8 +759,21 @@ function ProgramData({ d }: { d: CreatorsData }) {
               </table>
             </div>
           </div>
+          {d.candidates.length > 0 && <div className="overflow-x-auto">
+            <Eyebrow>Newer videos from our creators that link to Clay, not in the program sheet ({d.candidates.length})</Eyebrow>
+            <p className="text-[13px] mt-1" style={{ color: T.muted }}>Found on program channels by the daily sync. Not counted above: a Clay link can be a creator's standing affiliate link rather than a sponsored segment. Add the sponsored ones to the sheet.</p>
+            <table className="w-full text-[14px] mt-2" style={{ minWidth: 560 }}>
+              <thead><tr style={head}><th className={`${th} text-left pl-0`}>Creator</th><th className={`${th} text-left`}>Video</th><th className={`${th} text-left`}>Live</th><th className={`${th} text-left`}>Link token</th><th className={`${th} text-right`}>Views</th></tr></thead>
+              <tbody>{d.candidates.slice(0, 15).map(c => <tr key={c.vid} style={{ borderBottom: `1px solid ${T.border}` }}>
+                <td className="py-2 pr-3">{c.creator ?? '—'}</td>
+                <td className="py-2 pr-3"><a href={`https://www.youtube.com/watch?v=${c.vid}`} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">{c.title}</a></td>
+                <td className="py-2 pr-3" style={mono}>{c.live}</td>
+                <td className="py-2 pr-3">{c.token ? <code className="text-[13px]">{c.token}</code> : '–'}{c.known ? <span className="text-[12px]" style={{ color: T.muted }}> · on a sheet row</span> : null}</td>
+                <td className={num} style={mono}>{fmtInt(c.views)}</td></tr>)}</tbody>
+            </table>
+          </div>}
           <p className="text-[13px]" style={{ color: T.muted }}>
-            Program links drove {fmtInt(d.program.ws)} of {fmtInt(d.all.ws)} affiliate-link workspaces since Apr 6 ({fmtPct(d.programShare, 0)}). Data through {d.dataEnd}; creator list synced {d.fetchedAt.slice(0, 10)}.
+            Program links drove {fmtInt(d.program.ws)} of {fmtInt(d.all.ws)} affiliate-link workspaces since Apr 6 ({fmtPct(d.programShare, 0)}). Data through {d.dataEnd}; video stats updated {d.fetchedAt.slice(0, 10)}; creator list imported from the program sheet {d.listAt.slice(0, 10)}.
           </p>
         </div>
       </details>

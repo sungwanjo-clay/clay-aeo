@@ -95,12 +95,17 @@ const sc = existsSync(ytDir) ? read('youtube', 'scan') : null
 add('scan_sync', 'warn', !!sc && hours(sc.fetchedAt) <= 8 * 24, sc ? `Content insights: niche scan from ${String(sc.fetchedAt).slice(0, 10)}${sc.partial ? ' (partial: YouTube quota ran out)' : ''}` : 'Content insights: no niche scan yet')
 if (sc?.partial) add('scan_partial', 'warn', false, 'Content insights: the last niche scan is partial (YouTube quota ran out)')
 
-// 1c. Content insights: the creator program list (youtube/creators, scripts/sync-creators.mjs). The sheet half is a manual
-// export for now, so this only warns: a week without a re-sync means new videos and links are missing from the tab.
+// 1c. Content insights: the creator program list (youtube/creators, scripts/sync-creators.mjs). The daily refresh
+// re-syncs the YouTube side from the saved document (views, baselines, candidate new videos on known creators' channels), so
+// fetchedAt should be under 30 hours. Only brand-new creators need the program sheet, so the sheet import (listAt) is a
+// heads-up after 30 days, not a weekly nag.
 const cr = existsSync(ytDir) ? read('youtube', 'creators') : null
 if (!cr) add('creators_sync', 'warn', false, 'Content insights: the creator program list has never been synced')
 else {
-  add('creators_sync', 'warn', hours(cr.fetchedAt) <= 8 * 24, `Content insights: creator list last synced ${(hours(cr.fetchedAt) / 24).toFixed(0)} days ago (new creators or videos may be missing)`)
+  const det = (cr.candidates ?? []).length
+  add('creators_sync', 'warn', hours(cr.fetchedAt) <= 30, `Content insights: creator video stats last updated ${(hours(cr.fetchedAt) / 24).toFixed(0)} days ago (the daily refresh didn't re-sync them)`)
+  const listAge = hours(cr.listAt ?? cr.fetchedAt) / 24
+  add('creators_list', 'warn', listAge <= 30, `Content insights: program sheet last imported ${listAge.toFixed(0)} days ago${det ? `; ${det} newer Clay-linked videos on creators' channels are waiting to be reviewed` : ''} (brand-new creators are missing until the next import)`)
   const missing = Array.from({ length: cr.thumbParts ?? 0 }, (_, i) => read('youtube', `creators-thumbs-${i}`)).filter(x => !x).length
   if (missing) add('creators_thumbs', 'warn', false, `Content insights: ${missing} of ${cr.thumbParts} thumbnail parts missing`)
 }

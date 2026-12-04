@@ -29,6 +29,12 @@ Work in a scratch folder `W` (e.g. `$TMPDIR/cache-refresh`). Never print or past
      from `W/prev`. Skip any file over 250 KB and report it.
    - If the variable isn't set, or the sync fails, report `youtube: not synced (<reason>)` and carry on with the copies
      in `W/prev`.
+   - **Creator videos (Content insights).** If the variable is set and `W/prev/youtube/creators.json` exists:
+     `NODE_USE_ENV_PROXY=1 node scripts/sync-creators.mjs W/prev/youtube/creators.json`. It keeps the placement list
+     from the program sheet, refreshes views, channel baselines and thumbnails, and lists newer videos with a Clay link on
+     our creators' channels that aren't in the sheet (`candidates`, shown on the tab for review, not counted). On success write `youtube/creators` from `dist/creators/creators.json`
+     (`if_version` from `W/prev`) and each `youtube/creators-thumbs-<i>` it wrote, thumbnails first and the header
+     last, in batches under 1 MB. If it fails, report `creators: not synced (<reason>)` and keep the previous copy.
    - Then use `W/yt` = a fresh `list` of collection `youtube` (`out_dir` = `W/yt`) for the steps below.
 3. **Latest complete day.** `node scripts/refresh-cache.mjs latest` prints `{connectionId, sql}`. Call the Clay Sigma
    connector's `begin_session` once, then `query` with `{type: "connection", connectionId, sql}` using that SQL
@@ -53,7 +59,8 @@ Work in a scratch folder `W` (e.g. `$TMPDIR/cache-refresh`). Never print or past
    then the header `cache/NAME` last, in the final batch (readers use the header to find the parts, so it must go after
    them). Pass `if_version` for every document that already exists. If a part number from an older, longer copy is left
    over, leave it: the header's `parts` count limits what is read.
-7. **Report** one line for the YouTube sync (channels written, views and impressions through which day), then one line per
+7. **Report** one line for the YouTube sync (channels written, views and impressions through which day), one for the
+   creator videos (placements, candidates), then one line per
    NAME: data through DATAEND, rows, parts, written or skipped (and why).
 
 ## Format
