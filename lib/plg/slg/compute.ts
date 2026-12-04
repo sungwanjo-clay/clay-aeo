@@ -28,12 +28,12 @@ const cohort = (r?: Record<string, unknown>): T4Cohort => ({
   paying: (r?.c as number) ?? 0, retiered: (r?.y as number) ?? 0, s2: (r?.z as number) ?? 0,
 })
 
-export type NurturePath = 'Re-tier review' | 'Startup offer' | 'Expansion' | 'Upgrade nurture' | 'Activation nurture' | 'Trial invite'
+export type NurturePath = 'Re-tier review' | 'Startup offer' | 'Grow paid plan' | 'Free to paid' | 'Activation nurture' | 'Trial invite'
 export const NURTURE: { id: NurturePath; rule: string; play: string }[] = [
   { id: 'Re-tier review', rule: '200+ employees, or $10K+ self-serve ARR', play: 'Likely mis-tiered: ask RevOps to review the tier before nurturing' },
   { id: 'Startup offer', rule: 'VC-backed Seed or Series A in the portfolio scrape, not paying', play: 'Startup program offer, through the backing firm where it’s a partner' },
-  { id: 'Expansion', rule: 'Paying self-serve', play: 'Usage and credit-pacing plays toward a bigger plan' },
-  { id: 'Upgrade nurture', rule: 'Activated workspace, not paying', play: 'Upgrade prompts tied to what they built' },
+  { id: 'Grow paid plan', rule: 'Already paying (self-serve plan)', play: 'Expansion: usage and credit-pacing plays toward a bigger plan or more seats' },
+  { id: 'Free to paid', rule: 'Activated (using Clay), still on the free plan', play: 'First purchase: upgrade prompts tied to what they’ve already built' },
   { id: 'Activation nurture', rule: 'Workspace, not activated', play: 'Onboarding: first table, first enrichment' },
   { id: 'Trial invite', rule: 'No workspace on their domain', play: 'Invite to start a workspace from the content they engaged with' },
 ]
@@ -70,8 +70,8 @@ export function enrichTier4(rows: T4Account[], companies: CompanyRow[] | null | 
 export function nurturePath(a: Pick<T4Account, 'employees' | 'arr' | 'paying' | 'activated' | 'workspaces' | 'vc'>): NurturePath {
   if ((a.employees ?? 0) >= RETIER.employees || a.arr >= RETIER.arr) return 'Re-tier review'
   if (!a.paying && a.vc?.stage && EARLY.test(a.vc.stage)) return 'Startup offer'
-  if (a.paying) return 'Expansion'
-  if (a.activated) return 'Upgrade nurture'
+  if (a.paying) return 'Grow paid plan'
+  if (a.activated) return 'Free to paid'
   if (a.workspaces > 0) return 'Activation nurture'
   return 'Trial invite'
 }
