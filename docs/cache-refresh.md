@@ -18,7 +18,7 @@ Work in a scratch folder `W` (e.g. `$TMPDIR/cache-refresh`). Never print or past
 2. **YouTube sync, then the YouTube documents.** The Media properties query and tab need fresh YouTube data, and
    nothing else refreshes it.
    - `ArtifactData` `list` of collection `youtube` on the artifact, with `out_dir` = `W/prev` (the current copies, with
-     their `version`s).
+     their `version`s). A listing comes back in pages: while the result has a `next_cursor`, `list` again with `query.cursor` set to it (same `out_dir`) until it has none.
    - If `YOUTUBE_CLIENT_ID` is set in the environment (check with `[ -n "$YOUTUBE_CLIENT_ID" ] && echo yes`, never print
      it): `NODE_USE_ENV_PROXY=1 YOUTUBE_PREV_DIR=W/prev/youtube node scripts/sync-youtube.mjs` (the proxy flag lets it download thumbnails from i.ytimg.com). It writes `dist/youtube/<channelId>.json` and
      prints one line per channel. A channel that fails keeps its previous file, so write only the files it printed
@@ -29,7 +29,8 @@ Work in a scratch folder `W` (e.g. `$TMPDIR/cache-refresh`). Never print or past
      from `W/prev`. Skip any file over 250 KB and report it.
    - If the variable isn't set, or the sync fails, report `youtube: not synced (<reason>)` and carry on with the copies
      in `W/prev`.
-   - **Creator videos (Content insights).** If the variable is set and `W/prev/youtube/creators.json` exists:
+   - **Creator videos (Content insights).** Skip this if `fetchedAt` in `W/prev/youtube/creators.json` is under 12
+     hours old (the 5:07 creator sheet pull, docs/creator-sheet.md, already refreshed it). Otherwise, if the variable is set and the file exists:
      `NODE_USE_ENV_PROXY=1 node scripts/sync-creators.mjs W/prev/youtube/creators.json`. It keeps the placement list
      from the program sheet, refreshes views, channel baselines and thumbnails, and lists newer videos with a Clay link on
      our creators' channels that aren't in the sheet (`candidates`, shown on the tab for review, not counted). On success write `youtube/creators` from `dist/creators/creators.json`

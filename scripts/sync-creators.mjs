@@ -7,7 +7,10 @@
  *                                        (the count is in creators.json → thumbParts)
  *
  *   YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / YOUTUBE_REFRESH_TOKEN (any read-only token can read public videos)
- *   NODE_USE_ENV_PROXY=1 node scripts/sync-creators.mjs <export.json | creators.json> [tags.json]
+ *   NODE_USE_ENV_PROXY=1 node scripts/sync-creators.mjs <export.json | creators.json> [tags.json] [--prev creators.json] [--force]
+ *
+ * With a sheet export, --prev (the current youtube/creators) guards the import: it exits 3 and writes nothing when the
+ * sheet lists under 70% of the current placements (an emptied filter, deleted rows, the wrong tab), unless --force.
  *
  * Two inputs:
  *   export.json    a fresh export of the program sheet (scripts/creators-from-sheet.py): the placement list is replaced
@@ -34,12 +37,20 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const [exportFile, tagsFile] = process.argv.slice(2)
+const argv = process.argv.slice(2)
+const flag = k => { const i = argv.indexOf(k); return i < 0 ? null : argv.splice(i, k === '--force' ? 1 : 2)[1] ?? true }
+const prevFile = flag('--prev'), force = !!flag('--force')
+const [exportFile, tagsFile] = argv
 if (!exportFile) { console.error('usage: node scripts/sync-creators.mjs <export.json> [tags.json]'); process.exit(2) }
 const src = JSON.parse(readFileSync(exportFile, 'utf8'))
 const fromDoc = !!src.videos // a previous youtube/creators document, not a sheet export
 const listAt = fromDoc ? (src.listAt ?? src.fetchedAt) : new Date().toISOString()
 const placements = src.placements
+if (!fromDoc && prevFile && existsSync(prevFile) && !force) {
+  const was = JSON.parse(readFileSync(prevFile, 'utf8')).placements?.length ?? 0
+  if (placements.length < 0.7 * was) { console.error(`refused: the sheet lists ${placements.length} placements, the dashboard has ${was} (under 70%). Check the sheet, or rerun with --force if rows were removed on purpose.`); process.exit(3) }
+}
+const prevDoc = !fromDoc && prevFile && existsSync(prevFile) ? JSON.parse(readFileSync(prevFile, 'utf8')) : null
 const outDir = resolve(import.meta.dirname, '../dist/creators')
 mkdirSync(outDir, { recursive: true })
 
@@ -137,7 +148,8 @@ for (const [id, uri] of Object.entries(thumbs)) {
   if (size + uri.length > 240_000 && Object.keys(parts.at(-1)).length) { parts.push({}); size = 0 }
   parts.at(-1)[id] = uri; size += uri.length
 }
-const tags = tagsFile && existsSync(tagsFile) ? JSON.parse(readFileSync(tagsFile, 'utf8')) : (src.tags ?? null)
+// Hand-checked themes live on the dashboard document, not in the sheet: keep them across sheet imports.
+const tags = tagsFile && existsSync(tagsFile) ? JSON.parse(readFileSync(tagsFile, 'utf8')) : (src.tags ?? prevDoc?.tags ?? null)
 candidates.sort((a, b) => b.live.localeCompare(a.live))
 const doc = { fetchedAt, listAt, sheetAsOf: fromDoc ? src.sheetAsOf ?? null : src.asOf ?? null, placements, candidates, decisions: src.decisions ?? {}, daily: src.daily, videos, channels, tags, thumbParts: parts.length }
 const body = JSON.stringify(doc)

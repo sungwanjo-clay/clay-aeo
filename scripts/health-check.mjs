@@ -97,15 +97,16 @@ if (sc?.partial) add('scan_partial', 'warn', false, 'Content insights: the last 
 
 // 1c. Content insights: the creator program list (youtube/creators, scripts/sync-creators.mjs). The daily refresh
 // re-syncs the YouTube side from the saved document (views, baselines, candidate new videos on known creators' channels), so
-// fetchedAt should be under 30 hours. Only brand-new creators need the program sheet, so the sheet import (listAt) is a
-// heads-up after 30 days, not a weekly nag.
+// fetchedAt should be under 30 hours. The sheet itself is pulled from Drive daily (listAt).
 const cr = existsSync(ytDir) ? read('youtube', 'creators') : null
 if (!cr) add('creators_sync', 'warn', false, 'Content insights: the creator program list has never been synced')
 else {
   const det = (cr.candidates ?? []).length
   add('creators_sync', 'warn', hours(cr.fetchedAt) <= 30, `Content insights: creator video stats last updated ${(hours(cr.fetchedAt) / 24).toFixed(0)} days ago (the daily refresh didn't re-sync them)`)
+  // The program sheet (Creator_Roster in Drive) is pulled every morning (docs/creator-sheet.md), so 3 days without an
+  // import means the pull is failing (Drive access, a refused sheet), not that nobody exported it.
   const listAge = hours(cr.listAt ?? cr.fetchedAt) / 24
-  add('creators_list', 'warn', listAge <= 30, `Content insights: program sheet last imported ${listAge.toFixed(0)} days ago${det ? `; ${det} newer Clay-linked videos on creators' channels are waiting to be reviewed` : ''} (brand-new creators are missing until the next import)`)
+  add('creators_list', 'warn', listAge <= 3, `Content insights: program sheet last pulled from Drive ${listAge.toFixed(0)} days ago${cr.sheetAsOf ? ` (sheet edited ${String(cr.sheetAsOf).slice(0, 10)})` : ''}; new placements and team decisions are missing until the pull works again${det ? `. ${det} newer Clay-linked videos on creators' channels are waiting to be reviewed` : ''}`)
   const missing = Array.from({ length: cr.thumbParts ?? 0 }, (_, i) => read('youtube', `creators-thumbs-${i}`)).filter(x => !x).length
   if (missing) add('creators_thumbs', 'warn', false, `Content insights: ${missing} of ${cr.thumbParts} thumbnail parts missing`)
 }

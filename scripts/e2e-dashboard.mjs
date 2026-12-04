@@ -62,6 +62,8 @@ async function visit(docs, hash, qs, wait = 4500) {
   }, [docs, qs])
   await page.goto(`file://${html}${hash}`)
   await page.waitForTimeout(wait)
+  // Content insights' folded Program data (<details>) isn't in innerText: open it so its tables are checked too.
+  await page.evaluate(() => document.querySelectorAll('#ci-data details').forEach(d => { d.open = true }))
   const text = await page.locator('body').innerText()
   const heads = await page.locator('h1, h2').allInnerTexts()
   const crashed = await page.locator('[data-section-error]').evaluateAll(els => els.map(e => e.innerText))
@@ -111,6 +113,12 @@ const scenarios = [
   ['AEO snapshot missing a slice', (() => { const d = clone(); d['aeo/meta'] = { version: 1, syncedAt: '2026-11-24T00:00:00Z', weeks: ['2026-11-16'], domType: {}, clayDomains: ['clay.com'], slices: ['all-all'] }; return d })(), /AI visibility data isn’t synced/, '#aeo'],
   ['creator list not synced', (() => { const d = clone(); delete d['youtube/creators']; return d })(), /creator program list isn’t synced/, '#insights'],
   ['no niche scan yet', (() => { const d = clone(); delete d['youtube/scan']; return d })(), /No niche scan yet/, '#insights'],
+  // The creator roster (weekly) and the daily sheet pull: their tables show; without a roster the tab still renders.
+  ...(clone()['youtube/roster'] ? [['roster lists creators outside the program', clone(), /Creators outside the program who link to or talk about Clay[\s\S]*Affiliate/i, '#insights']] : []),
+  ['no roster yet', (() => { const d = clone(); delete d['youtube/roster']; return d })(), /videos to make next[\s\S]*Program data/, '#insights'],
+  ...(clone()['youtube/creators']?.candidates?.length ? [['sheet candidates listed', clone(), /not in the program sheet \(\d+\)/i, '#insights']] : []),
+  ['sheet pull date shown', clone(), /creator list imported from the program sheet \d{4}-\d{2}-\d{2}/, '#insights'],
+  ['older creator copy without the new fields', (() => { const d = clone(); const c = d['youtube/creators']; if (c) { delete c.listAt; delete c.candidates; delete c.decisions } return d })(), /videos to make next[\s\S]*creator list imported from the program sheet/, '#insights'],
   // An idea's own link opens its side panel: sources, the brief, the reasons.
   ...(() => { const r = clone()['youtube/scan']?.recs?.[0]; return r ? [['idea link opens its brief', clone(), /Views vs their channel’s median[\s\S]*The brief[\s\S]*Why each decision/, `#insights-idea=${encodeURIComponent(`${r.theme}:${r.subject ?? 'general'}`)}`]] : [] })(),
   // Scans before Nov 23 have no topics or written briefs per topic: one idea per theme, still a table.

@@ -9,7 +9,7 @@ What watches what:
 | Layer | Catches | Where |
 |---|---|---|
 | Clay alert rules | Any failed published run of Portfolio Discovery, Refresh Clay status, Publish this week, Startup Offer Eligibility | Clay → email to the subscriber |
-| This check | YouTube not synced (>30 h), views older than 5 days, impressions older than 4 days or with missing days, saved views (main, social, startup, tier4, tier4list, cro, crotrend, creators, daily) missing, Content insights creator video stats not re-synced (>30 h, warn) or program sheet not imported (>30 days, warn), not refreshed (>30 h), missing parts, unparseable, covering only one view instead of every preset, or failing their data contract (lib/plg/contracts.ts), saved views disagreeing on the data date, portfolio not synced (>8 days), no closed week since last Monday, missing company documents, week-over-week drops (>10% companies or firms), >5% unknown lookups, >20% failed source runs, AI visibility not synced (>8 days), no AEO batch since the Monday before last (warn), an AEO batch >20% smaller than the one before (warn) | `config/health` + banner + push notification |
+| This check | YouTube not synced (>30 h), views older than 5 days, impressions older than 4 days or with missing days, saved views (main, social, startup, tier4, tier4list, cro, crotrend, creators, daily) missing, Content insights creator video stats not re-synced (>30 h, warn) or program sheet not pulled from Drive (>3 days, warn), not refreshed (>30 h), missing parts, unparseable, covering only one view instead of every preset, or failing their data contract (lib/plg/contracts.ts), saved views disagreeing on the data date, portfolio not synced (>8 days), no closed week since last Monday, missing company documents, week-over-week drops (>10% companies or firms), >5% unknown lookups, >20% failed source runs, AI visibility not synced (>8 days), no AEO batch since the Monday before last (warn), an AEO batch >20% smaller than the one before (warn) | `config/health` + banner + push notification |
 | The banner itself | The check not running for 2 days | Dashboard, every tab |
 | The page | A live or saved result that fails its data contract, or a section that crashes, shows a red note on that section instead of numbers | Dashboard |
 | The refresh | `pack` refuses to store a result that fails its contract, so the last good copy stays | docs/cache-refresh.md |
@@ -23,7 +23,7 @@ Artifact: https://claude.ai/artifact/R2pMQF57g3idB4EvtazAeC. Work in a scratch d
 2. With the ArtifactData tool, `get` each of these with `out_dir` = `H` (files land at `H/<collection>/<doc_id>.json`):
    `portfolio/meta`, `portfolio/sources`, `aeo/meta` and `aeo/slice-all-all`, and `list` the collections `cache` (every saved view and its parts, about
    20 documents: pass `query.limit` 200) and `youtube` the same way (files land at `H/cache/<doc_id>.json` and
-   `H/youtube/<channelId>.json`).
+   `H/youtube/<channelId>.json`). A listing comes back in pages: while the result has a `next_cursor`, `list` again with `query.cursor` set to it (same `out_dir`) until it has none.
 3. Read `companyChunks` (n) and `firmRowChunks` (m) from `H/portfolio/meta.json`, and `get` `portfolio/companies-<n-1>` and
    every `portfolio/firmrows-<i>` for i = 0 … m-1 the same way (the check reports a firm-row file it can't find as missing).
 4. `node scripts/health-check.mjs H H/health.json`.
