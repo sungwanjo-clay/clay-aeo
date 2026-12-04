@@ -745,7 +745,7 @@ function ProgramData({ d }: { d: CreatorsData }) {
               <Eyebrow>Links not in the program sheet</Eyebrow>
               <table className="w-full text-[14px] mt-2" style={{ minWidth: 340 }}>
                 <thead><tr style={head}><th className={`${th} text-left pl-0`}>Token</th><th className={`${th} text-right`}>Visitors</th><th className={`${th} text-right`}>Workspaces</th><th className={`${th} text-right`}>Paid</th></tr></thead>
-                <tbody>{d.unmapped.slice(0, 10).map(u => <tr key={u.tok} style={{ borderBottom: `1px solid ${T.border}` }}><td className="py-2"><code className="text-[13px]">{u.tok}</code></td><td className={num} style={mono}>{fmtInt(u.m.vis)}</td><td className={num} style={mono}>{fmtInt(u.m.ws)}</td><td className={num} style={mono}>{fmtInt(u.m.paid)}</td></tr>)}</tbody>
+                <tbody>{d.unmapped.slice(0, 10).map(u => <tr key={u.tok} style={{ borderBottom: `1px solid ${T.border}` }}><td className="py-2"><code className="text-[13px]">{u.tok}</code>{u.channel ? <span className="text-[12px]" style={{ color: T.muted }}> · {u.channel}</span> : null}</td><td className={num} style={mono}>{fmtInt(u.m.vis)}</td><td className={num} style={mono}>{fmtInt(u.m.ws)}</td><td className={num} style={mono}>{fmtInt(u.m.paid)}</td></tr>)}</tbody>
               </table>
             </div>
             <div className="overflow-x-auto">
@@ -759,6 +759,20 @@ function ProgramData({ d }: { d: CreatorsData }) {
               </table>
             </div>
           </div>
+          {d.recruits.length > 0 && <div className="overflow-x-auto">
+            <Eyebrow>Creators outside the program who link to or talk about Clay ({d.recruits.length})</Eyebrow>
+            <p className="text-[13px] mt-1" style={{ color: T.muted }}>From the creator roster{d.rosterAt ? ` of ${d.rosterAt.slice(0, 10)}` : ''}: channels in the niche whose newest 50 uploads name Clay or link to clay.com. Affiliate = their own ?via= link, so they already earn on Clay signups. Workspaces are their tokens' warehouse totals since Apr 6. Mark Recruit, Track or Ignore in the roster sheet.</p>
+            <table className="w-full text-[14px] mt-2" style={{ minWidth: 720 }}>
+              <thead><tr style={head}><th className={`${th} text-left pl-0`}>Channel</th><th className={`${th} text-left`}>Status</th><th className={`${th} text-right`}>Subscribers</th><th className={`${th} text-right`}>Median views</th><th className={`${th} text-right`}>Clay videos</th><th className={`${th} text-left`}>Latest Clay video</th><th className={`${th} text-right`}>Workspaces</th></tr></thead>
+              <tbody>{d.recruits.slice(0, 20).map(r => <tr key={r.id} style={{ borderBottom: `1px solid ${T.border}` }}>
+                <td className="py-2 pr-3"><a href={r.url} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">{r.name}</a>{r.isNew ? <span className="ml-1 text-[11px] px-1.5 py-0.5 rounded" style={{ background: T.tile, color: T.ink }}>new</span> : null}{r.decision ? <span className="text-[12px]" style={{ color: T.muted }}> · {r.decision}</span> : null}</td>
+                <td className="py-2 pr-3">{r.status}{r.tokens.length ? <span className="text-[12px]" style={{ color: T.muted }}> · <code>{r.tokens[0]}</code></span> : null}</td>
+                <td className={num} style={mono}>{r.subs == null ? '–' : compact(r.subs)}</td><td className={num} style={mono}>{r.median == null ? '–' : compact(r.median)}</td>
+                <td className={num} style={mono}>{Math.max(r.clayTitles, r.clayLinks)} of {r.checked}</td>
+                <td className="py-2 pr-3 text-[13px]">{r.lastClay ? <a href={`https://www.youtube.com/watch?v=${r.lastClay.vid}`} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">{r.lastClay.date}</a> : '–'}</td>
+                <td className={num} style={mono}>{r.tokens.length ? fmtInt(r.m.ws) : '–'}</td></tr>)}</tbody>
+            </table>
+          </div>}
           {d.candidates.length > 0 && <div className="overflow-x-auto">
             <Eyebrow>Newer videos from our creators that link to Clay, not in the program sheet ({d.candidates.length})</Eyebrow>
             <p className="text-[13px] mt-1" style={{ color: T.muted }}>Found on program channels by the daily sync. Not counted above: a Clay link can be a creator's standing affiliate link rather than a sponsored segment. Add the sponsored ones to the sheet.</p>

@@ -86,13 +86,19 @@ try {
   tracked = [...new Set([...tracked, ...program])]
 
   // 2. Fresh searches: this week's videos, and channels we don't track yet.
-  const freshHits = new Map()
+  const freshHits = new Map(), clayHits = new Set()
   for (const term of cfg.terms) {
     const j = await get(`search?part=snippet&type=video&maxResults=50&relevanceLanguage=en&order=date&publishedAfter=${ago(cfg.freshDays)}&q=${encodeURIComponent(term)}`, 100)
     out.fresh[term] = (j.items ?? []).map(i => i.id.videoId)
-    for (const i of j.items ?? []) if (!tracked.includes(i.snippet.channelId)) freshHits.set(i.snippet.channelId, (freshHits.get(i.snippet.channelId) ?? 0) + 1)
+    for (const i of j.items ?? []) {
+      if (tracked.includes(i.snippet.channelId)) continue
+      freshHits.set(i.snippet.channelId, (freshHits.get(i.snippet.channelId) ?? 0) + 1)
+      // A Clay search (term names Clay) is enough on its own: one new Clay video is the signal we want to catch.
+      if (/clay/i.test(term)) clayHits.add(i.snippet.channelId)
+    }
   }
-  out.newChannels = [...freshHits.entries()].filter(([, c]) => c >= cfg.minSeedHits).sort((a, b) => b[1] - a[1]).slice(0, cfg.maxNewChannelsPerWeek).map(([id]) => id)
+  out.newChannels = [...freshHits.entries()].filter(([id, c]) => c >= cfg.minSeedHits || clayHits.has(id))
+    .sort((a, b) => Number(clayHits.has(b[0])) - Number(clayHits.has(a[0])) || b[1] - a[1]).slice(0, cfg.maxNewChannelsPerWeek).map(([id]) => id)
   tracked = [...new Set([...tracked, ...out.newChannels])]
 
   // 3. Channel details.

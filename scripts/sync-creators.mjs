@@ -139,7 +139,7 @@ for (const [id, uri] of Object.entries(thumbs)) {
 }
 const tags = tagsFile && existsSync(tagsFile) ? JSON.parse(readFileSync(tagsFile, 'utf8')) : (src.tags ?? null)
 candidates.sort((a, b) => b.live.localeCompare(a.live))
-const doc = { fetchedAt, listAt, sheetAsOf: fromDoc ? src.sheetAsOf ?? null : src.asOf ?? null, placements, candidates, daily: src.daily, videos, channels, tags, thumbParts: parts.length }
+const doc = { fetchedAt, listAt, sheetAsOf: fromDoc ? src.sheetAsOf ?? null : src.asOf ?? null, placements, candidates, decisions: src.decisions ?? {}, daily: src.daily, videos, channels, tags, thumbParts: parts.length }
 const body = JSON.stringify(doc)
 if (body.length > 900_000) { console.error(`creators document is ${(body.length / 1024).toFixed(0)} KB, over the cap`); process.exit(1) }
 writeFileSync(resolve(outDir, 'creators.json'), body)

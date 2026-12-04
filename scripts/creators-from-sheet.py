@@ -4,11 +4,14 @@ scripts/sync-creators.mjs (which adds public YouTube metadata and writes the you
 
     python3 -I scripts/creators-from-sheet.py <Influencer_Master.xlsx> <out.json>
 
-Reads two sheets, by header name (column order may change):
+Works on the Influencer Master workbook or the Creator roster workbook (the cleaned copy kept in Drive). Reads, by
+header name (column order may change):
   Placements       one row per video: creator, fit tier, agency, title, platform, post id, go-live, status, format,
                    placement type, views, Rewardful clicks / signups / conversions, the program's own data-quality flags
                    (Excluded from benchmarks, Measurable?, Shared token?) and the link token.
-  Ingest - Youtube hourly cumulative snapshots per video; kept as the last snapshot per day.
+  Ingest - Youtube optional: hourly cumulative snapshots per video; kept as the last snapshot per day.
+  Creators         optional (roster workbook): the team's "Team decision" (Recruit / Track / Ignore) and "Notes" per
+                   channel, exported as decisions {channelId: {decision, notes}} for scripts/creator-roster.mjs.
 Fees, payments, contacts and outreach are NOT exported: they stay in the workbook.
 """
 import json
@@ -22,6 +25,8 @@ wb = openpyxl.load_workbook(src, data_only=True, read_only=True)
 
 
 def rows(name):
+    if name not in wb.sheetnames:
+        return
     it = wb[name].iter_rows(values_only=True)
     head = [str(h).strip() if h is not None else '' for h in next(it)]
     for r in it:
@@ -79,5 +84,11 @@ daily = defaultdict(list)
 for (vid, _), (_, row) in sorted(last.items(), key=lambda x: (x[0][0], x[0][1])):
     daily[vid].append(row)
 
-json.dump({'placements': placements, 'daily': daily}, open(out, 'w'), separators=(',', ':'))
-print(f'{len(placements)} placements, {len(daily)} videos with daily snapshots -> {out}')
+decisions = {}
+for r in rows('Creators'):
+    cid, dec, note = r.get('Channel ID'), str(r.get('Team decision') or '').strip().title(), r.get('Notes')
+    if cid and (dec in ('Recruit', 'Track', 'Ignore') or note):
+        decisions[str(cid).strip()] = {'decision': dec if dec in ('Recruit', 'Track', 'Ignore') else None, 'notes': note}
+
+json.dump({'placements': placements, 'daily': daily, 'decisions': decisions}, open(out, 'w'), separators=(',', ':'))
+print(f'{len(placements)} placements, {len(daily)} videos with daily snapshots, {len(decisions)} team decisions -> {out}')

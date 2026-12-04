@@ -53,7 +53,7 @@ import CroView from '@/components/plg/cro/CroView'
 import { buildCro } from '@/lib/plg/cro/compute'
 import { croSql, croTrendSql } from '@/lib/plg/cro/sql'
 import InsightsView from '@/components/plg/creators/InsightsView'
-import { buildCreators, type CreatorsDoc } from '@/lib/plg/creators/compute'
+import { buildCreators, type CreatorsDoc, type RosterDoc } from '@/lib/plg/creators/compute'
 import type { ScanDoc } from '@/lib/plg/creators/scan'
 import { creatorsSql } from '@/lib/plg/creators/sql'
 
@@ -204,6 +204,8 @@ function App() {
   const [downloads, setDownloads] = useState<any>(null)
   // Content insights: the program's placement list + YouTube metadata (youtube/creators, written by scripts/sync-creators.mjs).
   const [creatorsDoc, setCreatorsDoc] = useState<CreatorsDoc | null | undefined>(undefined)
+  // Creator roster (youtube/roster, scripts/creator-roster.mjs, weekly with the niche scan).
+  const [rosterDoc, setRosterDoc] = useState<RosterDoc | null>(null)
   const [creatorThumbs, setCreatorThumbs] = useState<Record<string, string>>({})
   const [scanThumbs, setScanThumbs] = useState<Record<string, string>>({})
   const allThumbs = useMemo(() => ({ ...scanThumbs, ...creatorThumbs }), [scanThumbs, creatorThumbs])
@@ -269,6 +271,7 @@ function App() {
         const parts = await Promise.all(Array.from({ length: doc.thumbParts }, (_, i) => d.doc(`youtube/creators-thumbs-${i}`).get().then((y: any) => (y?.exists ? y.data()?.thumbs ?? {} : {})).catch(() => ({}))))
         setCreatorThumbs(Object.assign({}, ...parts))
       }).catch(() => setCreatorsDoc(null))
+      d.doc('youtube/roster').get().then((x: any) => setRosterDoc(x?.exists ? (x.data() as RosterDoc) : null)).catch(() => setRosterDoc(null))
       Promise.all(CHANNELS.filter(c => c.youtubeId).map(c => d.doc(`youtube/thumbs-${c.youtubeId}`).get().then((x: any) => [c.id, x?.exists ? x.data()?.thumbs ?? null : null] as const).catch(() => [c.id, null] as const)))
         .then(xs => setThumbs(Object.fromEntries(xs.filter(([, t]) => t)) as Record<string, Record<string, string>>)).catch(() => {})
       Promise.all(CHANNELS.filter(c => c.youtubeId).map(c => d.doc(`youtube/${c.youtubeId}`).get().catch(() => null)))
@@ -573,9 +576,9 @@ function App() {
     if (!r || !creatorsDoc || !effEnd) return null
     if ('uncovered' in r) return { error: UNCOVERED }
     const end = offline && saved?.creators ? saved.creators.dataEnd : effEnd
-    try { return { v: buildCreators(creatorsDoc, guard('creators', r.payload), end, scanDoc), stale: r.stale } } catch (e) { return { error: e instanceof Error ? e.message : String(e) } }
+    try { return { v: buildCreators(creatorsDoc, guard('creators', r.payload), end, scanDoc, rosterDoc), stale: r.stale } } catch (e) { return { error: e instanceof Error ? e.message : String(e) } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [secRes.creators, saved?.creators, offline, creatorsText, creatorsDoc, effEnd, scanDoc])
+  }, [secRes.creators, saved?.creators, offline, creatorsText, creatorsDoc, effEnd, scanDoc, rosterDoc])
 
   // Saved copies of the Media properties and Startup default views: written when this viewer loads them live in the
   // default range, and warmed in the background (at most every 12 h) once this viewer has shown it can write the copy.

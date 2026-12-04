@@ -28,6 +28,14 @@ export type Placement = {
 }
 export type VideoMeta = { title: string; channelId: string; channel: string; published: string; secs: number; views: number; likes: number; comments: number; chapters: number; clayLine: number | null; links: number; chars: number }
 export type ChannelMeta = { title: string; subs: number | null; videos: number | null; median: number | null; sample: number }
+/** youtube/roster (scripts/creator-roster.mjs): every tracked channel with its Clay signals. */
+export type RosterRow = {
+  id: string; name: string; url: string; status: 'Program' | 'Affiliate' | 'Talks Clay' | 'Niche' | 'Brand' | 'Too small'; sources: string[]
+  subs: number | null; median: number | null; uploads90: number; lastUpload: string | null; clayTitles: number; clayLinks: number; checked: number
+  tokens: string[]; lastClay: { vid: string; title: string; date: string } | null; firstSeen: string; decision?: string | null; notes?: string | null
+}
+export type RosterDoc = { builtAt: string; rows: RosterRow[] }
+export type Recruit = RosterRow & { m: Wk; isNew: boolean }
 export type Candidate = { vid: string; creator: string | null; title: string; live: string; token: string; views: number; known: boolean }
 export type CreatorsDoc = {
   /** fetchedAt: YouTube side last refreshed (daily); listAt: placement list last imported from the program sheet. */
@@ -121,7 +129,9 @@ export type CreatorsData = {
   medianPerK: number | null
   program: Wk; all: Wk; programShare: number | null
   funnel: FunnelStep[]
-  unmapped: { tok: string; m: Wk }[]
+  unmapped: { tok: string; m: Wk; channel: string | null }[]
+  /** Creators outside the program who link to or talk about Clay (roster), with their tokens' warehouse totals. */
+  recruits: Recruit[]; rosterAt: string | null
   reconcile: { token: string; creator: string; rewardful: number; warehouse: number }[]
 }
 
@@ -459,7 +469,7 @@ function compare(w: VideoRow[], f: VideoRow[]): { factors: Factor[]; takeaway: s
   return { factors, takeaway }
 }
 
-export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: string, scan: ScanDoc | null = null): CreatorsData {
+export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: string, scan: ScanDoc | null = null, roster: RosterDoc | null = null): CreatorsData {
   const wh = parseCreatorRows(payload)
   const endWk = weekOf(dataEnd)
   const yt = doc.placements.filter(x => x.token && (x.platform === 'YouTube' || x.platform === 'Instagram') && (x.vid || x.views))
@@ -521,7 +531,9 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
   const programTokens = new Set(yt.map(x => x.token))
   const program = zero(), all = zero()
   for (const [t, m] of wh) { const s = sum(m); add(all, s); if (programTokens.has(t)) add(program, s) }
-  const unmapped = [...wh.entries()].filter(([t]) => !programTokens.has(t)).map(([tok, m]) => ({ tok, m: sum(m) }))
+  const tokChannel = new Map<string, string>()
+  for (const r of roster?.rows ?? []) for (const t of r.tokens) if (!tokChannel.has(t)) tokChannel.set(t, r.name)
+  const unmapped = [...wh.entries()].filter(([t]) => !programTokens.has(t)).map(([tok, m]) => ({ tok, m: sum(m), channel: tokChannel.get(tok) ?? null }))
     .filter(u => u.m.ws > 0 || u.m.vis >= 50).sort((a, b) => b.m.ws - a.m.ws || b.m.vis - a.m.vis).slice(0, 25)
   const reconcile: CreatorsData['reconcile'] = []
   for (const tok of programTokens) {
@@ -530,6 +542,12 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
     if (rw >= 5 || w >= 5) reconcile.push({ token: tok, creator: x.creator ?? '—', rewardful: rw, warehouse: w })
   }
   reconcile.sort((a, b) => b.rewardful - a.rewardful)
+  const RANK = { Affiliate: 0, 'Talks Clay': 1 } as Record<string, number>
+  // "new" = added after the roster's first build (the first build dates every channel the same day) and in the last 14 days.
+  const firstBuild = (roster?.rows ?? []).reduce((m, r) => (r.firstSeen < m ? r.firstSeen : m), '9999-12-31')
+  const recruits: Recruit[] = (roster?.rows ?? []).filter(r => (r.status === 'Affiliate' || r.status === 'Talks Clay') && r.decision !== 'Ignore')
+    .map(r => { const m = zero(); for (const t of r.tokens) add(m, sum(wh.get(t))); return { ...r, m, isNew: r.firstSeen > firstBuild && r.firstSeen > plusDays(dataEnd, -14) } })
+    .sort((a, b) => RANK[a.status] - RANK[b.status] || b.m.ws - a.m.ws || (b.clayLinks + b.clayTitles) - (a.clayLinks + a.clayTitles))
 
   const counted = live.filter(v => v.attribution !== 'excluded')
   const lifeViews = counted.reduce((s, v) => s + (v.views ?? 0), 0), clicks = counted.reduce((s, v) => s + (v.rw.clicks ?? 0), 0)
@@ -549,6 +567,6 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
   const rd = recommend(scan, themes, facts)
   return {
     dataEnd, fetchedAt: doc.fetchedAt, listAt: doc.listAt ?? doc.fetchedAt, candidates: doc.candidates ?? [], scan, ...rd, learnings: learn(scan, themes, facts, rd.recs), rows, videos: live, themes, factors, takeaway,
-    worked, failed, medianPerK, program, all, programShare: all.ws ? program.ws / all.ws : null, funnel, unmapped, reconcile,
+    worked, failed, medianPerK, program, all, programShare: all.ws ? program.ws / all.ws : null, funnel, unmapped, reconcile, recruits, rosterAt: roster?.builtAt ?? null,
   }
 }
