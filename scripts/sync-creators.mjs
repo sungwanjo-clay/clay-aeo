@@ -88,9 +88,15 @@ const meta = v => ({
 /** The ?via= token of the first Clay link in a description, normalised like tokSql. */
 function viaToken(desc) {
   const m = /[?&]via(?:=|%3d)([^\s&?%#)\]"'<>]+)/i.exec(desc ?? '')
-  return m ? m[1].trim().toLowerCase() : ''
+  return m ? m[1].trim().toLowerCase().replace(/[.,;:!]+$/, '') : '' // "?via=abc." at the end of a sentence
 }
 const clayLink = desc => (desc ?? '').split('\n').some(clayUrlLine)
+/** The first Clay link's URL (lowercased, no trailing punctuation): lets the review list spot a shortener link reused across videos. */
+const clayUrl = desc => {
+  const line = (desc ?? '').split('\n').find(clayUrlLine) ?? ''
+  const m = /https?:\/\/[^\s)\]"'<>]+/i.exec(line) ?? /(?:clay\.(?:com|run|link)\b[^\s)\]"'<>]*)/i.exec(line)
+  return m ? m[0].toLowerCase().replace(/[.,;:!]+$/, '') : ''
+}
 
 const vids = [...new Set(placements.filter(p => p.platform === 'YouTube' && p.vid).map(p => p.vid))]
 const videos = {}
@@ -127,7 +133,7 @@ for (const id of [...new Set(Object.values(videos).map(v => v.channelId))]) {
     for (const v of st) {
       if (!b || known.has(v.id) || v.snippet.publishedAt.slice(0, 10) < b.first || !clayLink(v.snippet.description)) continue
       const token = viaToken(v.snippet.description)
-      candidates.push({ vid: v.id, creator: b.creator, title: v.snippet.title, live: v.snippet.publishedAt.slice(0, 10), token, views: +v.statistics.viewCount || 0, known: sheetTokens.has(token) })
+      candidates.push({ vid: v.id, creator: b.creator, title: v.snippet.title, live: v.snippet.publishedAt.slice(0, 10), token, link: clayUrl(v.snippet.description), views: +v.statistics.viewCount || 0, known: sheetTokens.has(token) })
     }
     const longform = st.filter(v => secs(v.contentDetails.duration) >= 180).sort((a, b) => b.snippet.publishedAt.localeCompare(a.snippet.publishedAt))
     const base = longform.slice(5).map(v => +v.statistics.viewCount || 0)

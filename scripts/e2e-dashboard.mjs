@@ -62,8 +62,8 @@ async function visit(docs, hash, qs, wait = 4500) {
   }, [docs, qs])
   await page.goto(`file://${html}${hash}`)
   await page.waitForTimeout(wait)
-  // Content insights' folded Program data (<details>) isn't in innerText: open it so its tables are checked too.
-  await page.evaluate(() => document.querySelectorAll('#ci-data details').forEach(d => { d.open = true }))
+  // Content insights' folded parts (<details>: data checks, review groups) aren't in innerText: open them so they're checked too.
+  await page.evaluate(() => document.querySelectorAll('#ci-data details, #ci-review details').forEach(d => { d.open = true }))
   const text = await page.locator('body').innerText()
   const heads = await page.locator('h1, h2').allInnerTexts()
   const crashed = await page.locator('[data-section-error]').evaluateAll(els => els.map(e => e.innerText))
@@ -115,8 +115,14 @@ const scenarios = [
   ['no niche scan yet', (() => { const d = clone(); delete d['youtube/scan']; return d })(), /No niche scan yet/, '#insights'],
   // The creator roster (weekly) and the daily sheet pull: their tables show; without a roster the tab still renders.
   ...(clone()['youtube/roster'] ? [['roster lists creators outside the program', clone(), /Creators outside the program who link to or talk about Clay[\s\S]*Affiliate/i, '#insights']] : []),
-  ['no roster yet', (() => { const d = clone(); delete d['youtube/roster']; return d })(), /videos to make next[\s\S]*Program data/, '#insights'],
-  ...(clone()['youtube/creators']?.candidates?.length ? [['sheet candidates listed', clone(), /not in the program sheet \(\d+\)/i, '#insights']] : []),
+  ['no roster yet', (() => { const d = clone(); delete d['youtube/roster']; return d })(), /videos to make next[\s\S]*To review[\s\S]*No creator roster yet[\s\S]*Data checks/i, '#insights'],
+  ...(clone()['youtube/creators']?.candidates?.length ? [['sheet candidates listed', clone(), /not in the sheet \(\d+\)/i, '#insights']] : []),
+  // Review list: one creator's link on 2+ newer videos is their standing link; a one-off link is flagged to check.
+  ['review list groups standing links', (() => { const d = clone(); const c = d['youtube/creators']; if (c) c.candidates = [
+    { vid: 'aaaaaaaaaaa', creator: 'Test Creator', title: 'Everyday video one', live: '2026-11-01', token: 'everyday', views: 100, known: false },
+    { vid: 'bbbbbbbbbbb', creator: 'Test Creator', title: 'Everyday video two', live: '2026-11-08', token: 'everyday.', views: 100, known: false },
+    { vid: 'ccccccccccc', creator: 'Test Creator', title: 'Clay deep dive sponsored', live: '2026-11-15', token: 'deepdive', views: 900, known: false }]; return d })(),
+    /Test Creator · 1 to check · 2 on their standing link everyday[\s\S]*Clay deep dive sponsored/i, '#insights'],
   ['sheet pull date shown', clone(), /creator list imported from the program sheet \d{4}-\d{2}-\d{2}/, '#insights'],
   ['older creator copy without the new fields', (() => { const d = clone(); const c = d['youtube/creators']; if (c) { delete c.listAt; delete c.candidates; delete c.decisions } return d })(), /videos to make next[\s\S]*creator list imported from the program sheet/, '#insights'],
   // An idea's own link opens its side panel: sources, the brief, the reasons.

@@ -36,7 +36,16 @@ export type RosterRow = {
 }
 export type RosterDoc = { builtAt: string; rows: RosterRow[] }
 export type Recruit = RosterRow & { m: Wk; isNew: boolean }
-export type Candidate = { vid: string; creator: string | null; title: string; live: string; token: string; views: number; known: boolean }
+export type Candidate = { vid: string; creator: string | null; title: string; live: string; token: string; views: number; known: boolean; /** first Clay link's URL (syncs from Dec 4) */ link?: string }
+/**
+ * A newer video on a program channel, labelled for review:
+ *   review   one-off link (or a shortener link with no token): may be a sponsored video missing from the sheet
+ *   standing the same link is on 2+ of the creator's newer videos: their everyday affiliate link, not a placement
+ *   sheet    the link is already on a sheet row, so its signups are already counted there
+ */
+export type ReviewKind = 'review' | 'standing' | 'sheet'
+export type ReviewVideo = Candidate & { kind: ReviewKind; ws: number | null }
+export type ReviewGroup = { creator: string; videos: ReviewVideo[]; review: number; standing: string[] }
 export type CreatorsDoc = {
   /** fetchedAt: YouTube side last refreshed (daily); listAt: placement list last imported from the program sheet. */
   fetchedAt: string; listAt?: string; sheetAsOf?: string | null; placements: Placement[]; daily: Record<string, [string, number | null, number | null, number | null, number | null][]>
@@ -113,7 +122,7 @@ export type Factor = { factor: string; worked: string; failed: string }
 export type FunnelStep = { label: string; value: number | null; note: string; owner: string; of?: { label: string; value: number } }
 
 export type CreatorsData = {
-  dataEnd: string; fetchedAt: string; listAt: string; candidates: Candidate[]
+  dataEnd: string; fetchedAt: string; listAt: string; candidates: Candidate[]; reviewGroups: ReviewGroup[]
   scan: ScanDoc | null
   recs: Rec[]
   /** Ideas recommended last week and not this week (labels). */
@@ -549,6 +558,23 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
     .map(r => { const m = zero(); for (const t of r.tokens) add(m, sum(wh.get(t))); return { ...r, m, isNew: r.firstSeen > firstBuild && r.firstSeen > plusDays(dataEnd, -14) } })
     .sort((a, b) => RANK[a.status] - RANK[b.status] || b.m.ws - a.m.ws || (b.clayLinks + b.clayTitles) - (a.clayLinks + a.clayTitles))
 
+  // Newer videos to review, by creator: a link on 2+ of their videos is their standing link; one on a sheet row is counted.
+  const normTok = (t: string) => (t ?? '').replace(/[.,;:!)\]]+$/, '')
+  const byCreator = new Map<string, Candidate[]>()
+  for (const c of doc.candidates ?? []) { const k = c.creator ?? '—'; byCreator.set(k, [...(byCreator.get(k) ?? []), c]) }
+  const reviewGroups: ReviewGroup[] = [...byCreator].map(([creator, cs]) => {
+    // A link's identity: its ?via= token, else the URL itself (a creator's own shortener, e.g. the same bit.ly every video).
+    const key = (c: Candidate) => normTok(c.token) || (c.link ?? '')
+    const n = new Map<string, number>()
+    for (const c of cs) { const k = key(c); if (k) n.set(k, (n.get(k) ?? 0) + 1) }
+    const videos: ReviewVideo[] = cs.map(c => {
+      const token = normTok(c.token)
+      const kind: ReviewKind = c.known || programTokens.has(token) ? 'sheet' : key(c) && n.get(key(c))! >= 2 ? 'standing' : 'review'
+      return { ...c, token, kind, ws: token ? sum(wh.get(token)).ws : null }
+    }).sort((a, b) => Number(a.kind !== 'review') - Number(b.kind !== 'review') || b.live.localeCompare(a.live))
+    return { creator, videos, review: videos.filter(v => v.kind === 'review').length, standing: [...n].filter(([t, k]) => k >= 2 && !programTokens.has(t)).map(([t]) => t.replace(/^https?:\/\//, '')) }
+  }).sort((a, b) => b.review - a.review || b.videos.length - a.videos.length)
+
   const counted = live.filter(v => v.attribution !== 'excluded')
   const lifeViews = counted.reduce((s, v) => s + (v.views ?? 0), 0), clicks = counted.reduce((s, v) => s + (v.rw.clicks ?? 0), 0)
   const of = (label: string, value: number) => ({ label, value })
@@ -566,7 +592,7 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
 
   const rd = recommend(scan, themes, facts)
   return {
-    dataEnd, fetchedAt: doc.fetchedAt, listAt: doc.listAt ?? doc.fetchedAt, candidates: doc.candidates ?? [], scan, ...rd, learnings: learn(scan, themes, facts, rd.recs), rows, videos: live, themes, factors, takeaway,
+    dataEnd, fetchedAt: doc.fetchedAt, listAt: doc.listAt ?? doc.fetchedAt, candidates: doc.candidates ?? [], reviewGroups, scan, ...rd, learnings: learn(scan, themes, facts, rd.recs), rows, videos: live, themes, factors, takeaway,
     worked, failed, medianPerK, program, all, programShare: all.ws ? program.ws / all.ws : null, funnel, unmapped, reconcile, recruits, rosterAt: roster?.builtAt ?? null,
   }
 }
