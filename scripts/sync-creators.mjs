@@ -68,11 +68,14 @@ async function get(path) {
 const secs = iso => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso ?? '') ?? []; return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) }
 const median = xs => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null }
 
+/** A line linking to Clay: clay.com / clay.run, Clay's clay.link short links, a ?via= link, or any URL on a line that names
+ * Clay ("Try Clay: https://bit.ly/…" — many creators use their own link shortener). */
+const clayUrlLine = l => /clay\.(?:com|run|link)\b|[?&]via=/i.test(l) || (/\bclay\b/i.test(l) && /https?:\/\//i.test(l))
 /** What the description does: chapters, where the first Clay link sits (line number), how many links. */
 function describe(desc) {
   const lines = (desc ?? '').split('\n')
   const chapters = lines.filter(l => /^\s*\(?\d{1,2}:\d{2}(:\d{2})?\)?\s/.test(l)).length
-  const clayLine = lines.findIndex(l => /clay\.com|via=/i.test(l))
+  const clayLine = lines.findIndex(clayUrlLine)
   const links = (desc?.match(/https?:\/\//g) ?? []).length
   return { chapters, clayLine: clayLine < 0 ? null : clayLine + 1, links, chars: (desc ?? '').length }
 }
@@ -87,7 +90,7 @@ function viaToken(desc) {
   const m = /[?&]via(?:=|%3d)([^\s&?%#)\]"'<>]+)/i.exec(desc ?? '')
   return m ? m[1].trim().toLowerCase() : ''
 }
-const clayLink = desc => /clay\.com|[?&]via=/i.test(desc ?? '')
+const clayLink = desc => (desc ?? '').split('\n').some(clayUrlLine)
 
 const vids = [...new Set(placements.filter(p => p.platform === 'YouTube' && p.vid).map(p => p.vid))]
 const videos = {}

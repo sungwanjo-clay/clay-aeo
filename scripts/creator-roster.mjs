@@ -61,9 +61,10 @@ const median = xs => { const s = [...xs].sort((a, b) => a - b); return s.length 
 /** Clay the product, not pottery: clay.com / Claygent, or "Clay" next to a GTM word. */
 const GTM = /\b(gtm|lead|leads|enrich\w*|outbound|cold|email|sales|prospect\w*|tutorial|course|apollo|n8n|claude|crm|table|waterfall|agency|signals?|workflow|ai|automation|engineer\w*|b2b|linkedin|scrap\w*)\b/i
 const clayTitle = t => /clay\.com|claygent/i.test(t ?? '') || (/\bclay\b/i.test(t ?? '') && GTM.test(t ?? ''))
-/** A link to Clay itself (clay.com or clay.run), not any ?via= link (many tools use Rewardful-style ?via= tokens). */
-const CLAY_URL = /https?:\/\/(?:www\.)?(?:app\.)?clay\.(?:com|run)\b[^\s)\]"'<>]*/gi
-const clayLink = d => (d ?? '').match(CLAY_URL) != null
+/** A link to Clay itself (clay.com, clay.run or the clay.link short links sponsors get), not any ?via= link (many tools use Rewardful-style ?via= tokens). */
+const CLAY_URL = /https?:\/\/(?:www\.)?(?:app\.)?clay\.(?:com|run|link)\b[^\s)\]"'<>]*/gi
+/** Or any URL on a line that names Clay ("Try Clay: https://bit.ly/…"): creators often use their own shortener. */
+const clayLink = d => (d ?? '').match(CLAY_URL) != null || (d ?? '').split('\n').some(l => /\bclay\b/i.test(l) && /https?:\/\//i.test(l))
 const viaTokens = d => ((d ?? '').match(CLAY_URL) ?? []).map(u => /[?&]via(?:=|%3d)([^\s&?%#]+)/i.exec(u)?.[1]?.trim().toLowerCase()).filter(Boolean)
 
 // 1. Sources.

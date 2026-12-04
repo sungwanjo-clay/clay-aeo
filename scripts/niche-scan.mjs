@@ -55,11 +55,13 @@ async function get(path, cost = 1) {
 }
 const secs = iso => { const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso ?? '') ?? []; return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) }
 const ago = days => new Date(Date.now() - days * 864e5).toISOString()
+/** A line linking to Clay: its domains, its clay.link short links, a ?via= link, or any URL on a line that names Clay. */
+const clayUrlLine = l => /clay\.(?:com|run|link)\b|via=/i.test(l) || (/\bclay\b/i.test(l) && /https?:\/\//i.test(l))
 /** Description signals: chapter lines, the first line with a Clay link, link count. */
 function desc(d) {
   const lines = (d ?? '').split('\n')
   const ch = lines.filter(l => /^\s*\(?\d{1,2}:\d{2}(:\d{2})?\)?\s/.test(l)).length
-  const cl = lines.findIndex(l => /clay\.com|clay\.run|via=/i.test(l))
+  const cl = lines.findIndex(clayUrlLine)
   return { chapters: ch, cl: cl < 0 ? null : cl + 1, ln: (d?.match(/https?:\/\//g) ?? []).length }
 }
 
