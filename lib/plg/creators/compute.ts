@@ -82,6 +82,11 @@ export type VideoRow = {
   young: boolean
   /** Shared link merged into one row: the videos on it. */
   group?: { titles: string[] }
+  /**
+   * Not in the program sheet: a newer video on a program channel that links to Clay (the daily sync finds them).
+   * Listed with the program's videos but never judged or counted in the program's totals.
+   */
+  untracked?: true
 }
 export type SignupState = 'converts' | 'mixed' | 'no' | 'untested'
 export type ThemeRow = {
@@ -123,6 +128,8 @@ export type FunnelStep = { label: string; value: number | null; note: string; ow
 
 export type CreatorsData = {
   dataEnd: string; fetchedAt: string; listAt: string; candidates: Candidate[]; reviewGroups: ReviewGroup[]
+  /** Our creators' Clay-linked videos missing from the sheet, one row per link (a standing link's videos merged). */
+  untracked: VideoRow[]
   scan: ScanDoc | null
   recs: Rec[]
   /** Ideas recommended last week and not this week (labels). */
@@ -478,6 +485,12 @@ function compare(w: VideoRow[], f: VideoRow[]): { factors: Factor[]; takeaway: s
   return { factors, takeaway }
 }
 
+/** A title about Clay the product (not pottery): clay.com / Claygent, or "Clay" next to a GTM word. Same rule as scripts/creator-roster.mjs. */
+const GTM = /\b(gtm|lead|leads|enrich\w*|outbound|cold|email|sales|prospect\w*|apollo|n8n|claude|crm|table|waterfall|agency|signals?|workflow|automation|engineer\w*|b2b|linkedin|scrap\w*)\b/i
+const POTTERY = /\b(pot|pots|pottery|ceramics?|sculpt\w*|handmade|polymer|diy|kiln|wheel|glaze)\b/i
+export const mentionsClay = (t: string | null | undefined) => /clay\.com|claygent/i.test(t ?? '') || (/\bclay\b/i.test(t ?? '') && GTM.test(t ?? '') && !POTTERY.test(t ?? ''))
+const ytUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`
+
 export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: string, scan: ScanDoc | null = null, roster: RosterDoc | null = null): CreatorsData {
   const wh = parseCreatorRows(payload)
   const endWk = weekOf(dataEnd)
@@ -554,7 +567,7 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
   const RANK = { Affiliate: 0, 'Talks Clay': 1 } as Record<string, number>
   // "new" = added after the roster's first build (the first build dates every channel the same day) and in the last 14 days.
   const firstBuild = (roster?.rows ?? []).reduce((m, r) => (r.firstSeen < m ? r.firstSeen : m), '9999-12-31')
-  const recruits: Recruit[] = (roster?.rows ?? []).filter(r => (r.status === 'Affiliate' || r.status === 'Talks Clay') && r.decision !== 'Ignore')
+  const recruits: Recruit[] = (roster?.rows ?? []).filter(r => (r.status === 'Affiliate' || (r.status === 'Talks Clay' && mentionsClay(r.lastClay?.title))) && r.decision !== 'Ignore')
     .map(r => { const m = zero(); for (const t of r.tokens) add(m, sum(wh.get(t))); return { ...r, m, isNew: r.firstSeen > firstBuild && r.firstSeen > plusDays(dataEnd, -14) } })
     .sort((a, b) => RANK[a.status] - RANK[b.status] || b.m.ws - a.m.ws || (b.clayLinks + b.clayTitles) - (a.clayLinks + a.clayTitles))
 
@@ -575,6 +588,30 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
     return { creator, videos, review: videos.filter(v => v.kind === 'review').length, standing: [...n].filter(([t, k]) => k >= 2 && !programTokens.has(t)).map(([t]) => t.replace(/^https?:\/\//, '')) }
   }).sort((a, b) => b.review - a.review || b.videos.length - a.videos.length)
 
+  // Rows for the Videos table: each link not already on the sheet once (a standing link's videos merged into one row).
+  const chOf = new Map(videos.map(v => [v.creator, v]))
+  const untracked: VideoRow[] = []
+  for (const g of reviewGroups) {
+    const byLink = new Map<string, ReviewVideo[]>()
+    for (const v of g.videos) if (v.kind !== 'sheet') { const k = v.token || v.link || v.vid; byLink.set(k, [...(byLink.get(k) ?? []), v]) }
+    for (const [k, vs] of byLink) {
+      vs.sort((a, b) => b.live.localeCompare(a.live))
+      const top = vs[0], first = vs[vs.length - 1].live, c = chOf.get(g.creator)
+      const tm = top.token ? wh.get(top.token) : undefined
+      const spark: number[] = []
+      if (tm) for (let w = weekOf(first); w <= endWk; w = plusDays(w, 7)) spark.push(tm.get(w)?.ws ?? 0)
+      const views = vs.reduce((s, v) => s + v.views, 0)
+      untracked.push({
+        key: `untracked:${k}`, creator: g.creator, fit: c?.fit ?? null, agency: null, placement: vs.length > 1 ? 'Standing link' : '—', format: null,
+        title: top.title, vid: top.vid, url: ytUrl(top.vid), live: top.live, channel: c?.channel ?? null, subs: c?.subs ?? null,
+        views, median: c?.median ?? null, multiple: vs.length === 1 && c?.median ? views / c.median : null, mins: null, chapters: null, clayLine: null,
+        token: top.token, sharedWith: vs.length, attribution: vs.length > 1 ? 'shared' : 'direct', theme: themeOf(top.vid, top.title, doc.tags),
+        rw: { clicks: null, signups: null, conv: null }, m: sum(tm), perK: null, spark, young: false, result: 'unjudged',
+        ...(vs.length > 1 ? { group: { titles: vs.map(v => v.title) } } : {}), untracked: true,
+      })
+    }
+  }
+
   const counted = live.filter(v => v.attribution !== 'excluded')
   const lifeViews = counted.reduce((s, v) => s + (v.views ?? 0), 0), clicks = counted.reduce((s, v) => s + (v.rw.clicks ?? 0), 0)
   const of = (label: string, value: number) => ({ label, value })
@@ -592,7 +629,7 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
 
   const rd = recommend(scan, themes, facts)
   return {
-    dataEnd, fetchedAt: doc.fetchedAt, listAt: doc.listAt ?? doc.fetchedAt, candidates: doc.candidates ?? [], reviewGroups, scan, ...rd, learnings: learn(scan, themes, facts, rd.recs), rows, videos: live, themes, factors, takeaway,
+    dataEnd, fetchedAt: doc.fetchedAt, listAt: doc.listAt ?? doc.fetchedAt, candidates: doc.candidates ?? [], reviewGroups, untracked, scan, ...rd, learnings: learn(scan, themes, facts, rd.recs), rows, videos: live, themes, factors, takeaway,
     worked, failed, medianPerK, program, all, programShare: all.ws ? program.ws / all.ws : null, funnel, unmapped, reconcile, recruits, rosterAt: roster?.builtAt ?? null,
   }
 }

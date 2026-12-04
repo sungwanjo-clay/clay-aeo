@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts'
-import { ATTRIBUTION, ATTR_LABEL, REC, RESULT, attrEffect, attrVerdict, r1, type CreatorsData, type Rec, type ReviewGroup, type ReviewKind, type ReviewVideo, type Result, type VideoRow } from '@/lib/plg/creators/compute'
+import { ATTRIBUTION, ATTR_LABEL, REC, RESULT, attrEffect, attrVerdict, r1, type CreatorsData, type Rec, mentionsClay, type Result, type VideoRow } from '@/lib/plg/creators/compute'
 import { briefMarkdown } from '@/lib/plg/creators/brief'
 import { utmName, utmQuery } from '@/lib/plg/creators/utm'
 import { SCAN, type SV, type ScanDoc } from '@/lib/plg/creators/scan'
@@ -17,11 +17,15 @@ const num = 'px-3 py-2.5 text-right whitespace-nowrap'
 const GOOD = { bg: '#E3F1E8', fg: '#1F6B3E' }, BAD = { bg: '#FCE9E2', fg: T.neg }, MID = { bg: '#EFEEEA', fg: T.muted }, NEW = { bg: '#E4ECFD', fg: '#2F5BEA' }
 const compact = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1e4 ? `${Math.round(x / 1e3)}K` : fmtInt(x))
 const ytUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`
+const TALK_DAYS = 30
+const plusIso = (iso: string, days: number) => new Date(Date.parse(iso) + days * 864e5).toISOString().slice(0, 10)
 const ageDays = (p: string, now: string) => Math.max(0, Math.round((Date.parse(now) - Date.parse(p)) / 864e5))
 
+const UNT_BADGE = <Badge tone={{ bg: '#FDF3DC', fg: '#8A5A00' }}>Not in sheet</Badge>
+const CLAY_BADGE = <Badge tone={MID}>Mentions Clay</Badge>
 const SECTIONS = [
-  { id: 'ci-next', label: 'Make next' }, { id: 'ci-review', label: 'To review' }, { id: 'ci-week', label: 'This week' }, { id: 'ci-top', label: 'Videos' }, { id: 'ci-themes', label: 'Themes' },
-  { id: 'ci-vs', label: 'Winners vs losers' }, { id: 'ci-data', label: 'Data checks' },
+  { id: 'ci-next', label: 'Make next' }, { id: 'ci-week', label: 'This week' }, { id: 'ci-top', label: 'Videos' }, { id: 'ci-themes', label: 'Themes' },
+  { id: 'ci-vs', label: 'Winners vs losers' }, { id: 'ci-hunt', label: 'Creators to work with' }, { id: 'ci-data', label: 'Data checks' },
 ]
 /** What the side panel shows: an idea, a niche video or one of our videos. */
 type Sel = { k: 'idea'; key: string } | { k: 'niche'; id: string } | { k: 'ours'; key: string } | null
@@ -78,23 +82,23 @@ export default function InsightsView({ d, thumbs, loading, onDownload }: { d: Cr
     setSel(x)
   }
   const niche = sel?.k === 'niche' ? s?.videos.find(v => v.id === sel.id) ?? null : null
-  const ours = sel?.k === 'ours' ? d.rows.find(v => v.key === sel.key) ?? d.videos.find(v => v.key === sel.key) ?? null : null
+  const ours = sel?.k === 'ours' ? d.rows.find(v => v.key === sel.key) ?? d.untracked.find(v => v.key === sel.key) ?? d.videos.find(v => v.key === sel.key) ?? null : null
   return (
     <div className="flex flex-col gap-12 sm:gap-16 transition-opacity" style={{ opacity: loading ? 0.55 : 1 }} aria-busy={loading}>
       <SectionBar label="Content insights sections">
         {SECTIONS.map(x => <a key={x.id} href={`#${x.id}`} onClick={e => { e.preventDefault(); document.getElementById(x.id)?.scrollIntoView({ behavior: 'smooth' }) }}
-          className="rounded-full px-3 py-1.5 text-[13px] whitespace-nowrap hover:underline" style={{ color: T.ink, border: `1px solid ${T.border}`, background: '#fff' }}>{x.label}{x.id === 'ci-review' && reviewCount(d) > 0 ? <span className="ml-1.5 rounded-full px-1.5 text-[11px]" style={{ background: NEW.bg, color: NEW.fg }}>{reviewCount(d)}</span> : null}</a>)}
+          className="rounded-full px-3 py-1.5 text-[13px] whitespace-nowrap hover:underline" style={{ color: T.ink, border: `1px solid ${T.border}`, background: '#fff' }}>{x.label}</a>)}
         <span className="ml-auto text-[13px]" style={{ color: T.muted }}>
           {s ? `Scan of ${s.fetchedAt.slice(0, 10)}: ${fmtInt(s.pool.videos)} videos on ${s.pool.channels} channels · ` : 'No niche scan yet · '}our creators: {judged} videos judged, {fmtInt(d.program.ws)} workspaces since Apr 6
         </span>
       </SectionBar>
 
       <MakeNext d={d} thumbs={thumbs} expanded={expanded} setExpanded={setExpanded} open={open} onDownload={onDownload} />
-      <ToReview d={d} />
       {s && <ThisWeek s={s} d={d} open={open} />}
       <Explorer d={d} thumbs={thumbs} open={open} />
       <Themes d={d} thumbs={thumbs} open={open} />
       <WinnersLosers d={d} />
+      <Hunt d={d} />
       <DataChecks d={d} />
 
       <Drawer open={!!(niche || ours)} onClose={() => open(null)} title={niche ? 'Niche video' : 'Our creator’s video'}>
@@ -154,7 +158,7 @@ function NicheTable({ rows, s, d, showTheme, showAge, open }: { rows: SV[]; s: S
         const c = s.channels[v.c], r = svResult(v), o = ours.get(v.id)
         return (
           <tr key={v.id} onClick={() => open({ k: 'niche', id: v.id })} className="cursor-pointer hover:bg-[#F6F5F1]" style={{ borderBottom: `1px solid ${T.border}` }}>
-            <td className="py-2 pr-3"><span className="font-medium">{v.t}</span>
+            <td className="py-2 pr-3"><span className="font-medium">{v.t}</span>{!o && mentionsClay(v.t) ? <span className="ml-1.5 align-middle">{CLAY_BADGE}</span> : null}
               <span className="block text-[13px]" style={{ color: T.muted }}>{c?.t ?? '—'}{c?.subs ? ` · ${compact(c.subs)} subs` : ''}{showTheme ? ` · ${themeLabel(v.th)}` : ''} · {v.p}</span></td>
             <td className={num} style={{ ...mono, fontWeight: 600, color: (v.x ?? 0) >= 2 ? GOOD.fg : (v.x ?? 1) < 0.7 ? T.neg : T.ink }}>{v.x == null ? '–' : `${r1(v.x)}×`}{v.early ? <span style={{ color: T.faint, fontWeight: 400 }}> early</span> : null}</td>
             <td className={num} style={mono}>{fmtInt(v.v)}<span className="block text-[12px]" style={{ color: T.muted }}>median {fmtInt(c?.median)}</span></td>
@@ -386,7 +390,8 @@ function OursDetail({ v, thumbs }: { v: VideoRow; thumbs: Record<string, string>
       <div className="flex flex-col gap-2 min-w-0">
         {v.url && !v.group ? <a href={v.url} target="_blank" rel="noreferrer" className="text-[22px] font-bold leading-tight hover:underline">{v.title}</a> : <p className="text-[22px] font-bold leading-tight">{v.title}</p>}
         <p className="text-[14px]" style={{ color: T.muted }}>{v.creator}{v.fit ? ` · ${v.fit}` : ''}{v.subs ? ` · ${compact(v.subs)} subscribers` : ''}{v.live ? ` · live ${v.live}` : ''}{v.agency ? ` · via ${v.agency}` : ''}</p>
-        <div className="flex flex-wrap gap-1.5">{v.young ? <Badge tone={NEW}>Too new</Badge> : v.attribution === 'direct' ? <Badge tone={resultTone(v.result)}>{RESULT_LABEL[v.result]}</Badge> : <Badge tone={MID}>{ATTRIBUTION[v.attribution]}</Badge>}
+        {v.untracked && <p className="text-[14px] rounded-xl px-3 py-2" style={{ background: '#FDF3DC', color: '#8A5A00' }}>Not in the program sheet, so it isn’t judged or counted in the program’s totals.{v.group ? ' The same link is on several of their videos (their standing link), so its workspaces can’t be split between them.' : ' Sponsored? Add a row to the sheet’s Placements tab and it’s counted from the next morning.'}</p>}
+        <div className="flex flex-wrap gap-1.5">{v.untracked ? UNT_BADGE : v.young ? <Badge tone={NEW}>Too new</Badge> : v.attribution === 'direct' ? <Badge tone={resultTone(v.result)}>{RESULT_LABEL[v.result]}</Badge> : <Badge tone={MID}>{ATTRIBUTION[v.attribution]}</Badge>}
           <Badge tone={MID}>{themeLabel(v.theme)}</Badge><Badge tone={MID}>{v.placement}</Badge></div>
         {v.group && <p className="text-[13px]" style={{ color: T.muted }}>On this link: {v.group.titles.join(' · ')}</p>}
       </div>
@@ -402,7 +407,7 @@ function OursDetail({ v, thumbs }: { v: VideoRow; thumbs: Record<string, string>
       <Stat label="Paid" value={fmtInt(v.m.paid)} />
       <Stat label="Length" value={v.mins == null ? '–' : `${Math.round(v.mins)} min`} />
       <Stat label="Chapters" value={v.chapters ?? '–'} />
-      <Stat label="Clay link" value={v.clayLine == null ? 'missing' : `line ${v.clayLine}`} sub="of the description" />
+      <Stat label="Clay link" value={v.untracked ? (v.token || 'no token') : v.clayLine == null ? 'missing' : `line ${v.clayLine}`} sub={v.untracked ? 'link token' : 'of the description'} />
       <Stat label="Rewardful signups" value={fmtInt(v.rw.signups)} sub="program sheet" />
     </Card>
     {v.spark.length > 1 && <div className="flex flex-col gap-2"><Eyebrow>New workspaces per week since it went live</Eyebrow><Spark xs={v.spark} w={560} h={80} /></div>}
@@ -418,6 +423,12 @@ function ThisWeek({ s, d, open }: { s: ScanDoc; d: CreatorsData; open: Open }) {
     .map(x => ({ ...x, d: x.r - x.p })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 6)
   const since = s.prevFetchedAt ? `since the last scan (${s.prevFetchedAt.slice(0, 10)})` : `in the last ${SCAN.newDays} days (first scan)`
   const [more, setMore] = useState(false)
+  // Clay named in the title, no Clay link: the roster's "talks about Clay" channels, plus scan videos naming Clay.
+  const cut = plusIso(s.fetchedAt, -TALK_DAYS), seenT = new Set<string>()
+  const talk = [
+    ...d.recruits.filter(r => r.status === 'Talks Clay' && r.lastClay && r.lastClay.date >= cut).map(r => ({ vid: r.lastClay!.vid, title: r.lastClay!.title, date: r.lastClay!.date, channel: r.name, subs: r.subs, views: null as number | null })),
+    ...s.videos.filter(v => !s.channels[v.c]?.program && v.p >= cut && mentionsClay(v.t)).map(v => ({ vid: v.id, title: v.t, date: v.p, channel: s.channels[v.c]?.t ?? '—', subs: s.channels[v.c]?.subs ?? null, views: v.v as number | null })),
+  ].filter(t => !seenT.has(t.vid) && !!seenT.add(t.vid)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8)
   return (
     <Section id="ci-week" eyebrow="Pulse" title="New this week"
       sub={`Videos first seen ${since} on the ${s.pool.channels} tracked channels, title terms rising against the past year, and themes gaining or losing hits. Early multiples are views so far against the channel’s median, so they can only go up. Signups show only for our creators’ videos; the rest carry no Clay link. Click a video for its details.`}>
@@ -434,6 +445,16 @@ function ThisWeek({ s, d, open }: { s: ScanDoc; d: CreatorsData; open: Open }) {
           {fresh.length ? <NicheTable rows={fresh.slice(0, more ? 40 : 15)} s={s} d={d} showTheme showAge open={open} /> : <p className="text-[14px]" style={{ color: T.muted }}>No new videos in this scan.</p>}
           {fresh.length > 15 && <button type="button" onClick={() => setMore(x => !x)} className="self-start text-[14px] underline">{more ? 'Show top 15' : `Show ${Math.min(40, fresh.length) - 15} more`}</button>}
         </Card>
+        {talk.length > 0 && <Card className="p-5 sm:p-8 flex flex-col gap-3 min-w-0">
+          <H2>Talking about Clay</H2>
+          <p className="text-[14px]" style={{ color: T.muted }}>Other creators’ videos from the last {TALK_DAYS} days that name Clay in the title but don’t link to it: what people are saying about Clay, and creators who might add a link. Views only.</p>
+          <ul className="flex flex-col">{talk.map(t => (
+            <li key={t.vid} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" style={{ borderBottom: `1px solid ${T.border}` }}>
+              <span className="min-w-0"><a href={ytUrl(t.vid)} target="_blank" rel="noreferrer" className="font-medium hover:underline">{t.title}</a>
+                <span className="block text-[13px]" style={{ color: T.muted }}>{t.channel}{t.subs ? ` · ${compact(t.subs)} subs` : ''}</span></span>
+              <span className="text-[13px] whitespace-nowrap" style={{ ...mono, color: T.muted }}>{t.date}{t.views != null ? ` · ${fmtInt(t.views)} views` : ''}</span>
+            </li>))}</ul>
+        </Card>}
         <div className="grid gap-6 grid-cols-1 lg:grid-cols-3 min-w-0">
           <Card className="p-5 sm:p-8 flex flex-col gap-3">
             <H2>Rising terms</H2>
@@ -503,14 +524,14 @@ function Explorer({ d, thumbs, open }: { d: CreatorsData; thumbs: Record<string,
   const win = WHEN.find(w => w.id === when)!.days
   const inWin = (day: string | null) => !win || (!!day && ageDays(day, now) <= win)
   // Small lists (tens to a few hundred rows): filtered and sorted on every render.
-  const ours = d.rows.filter(v => (all || v.attribution !== 'excluded') && (theme === 'all' || v.theme === theme) && inWin(v.live))
+  const ours = [...d.rows, ...d.untracked].filter(v => (all || v.attribution !== 'excluded') && (theme === 'all' || v.theme === theme) && inWin(v.live))
     .sort((a, b) => sort[1] * (sortVal(a, sort[0]) - sortVal(b, sort[0])))
   const niche = (s?.videos ?? []).filter(v => !s!.channels[v.c]?.program && (theme === 'all' || v.th === theme) && (when === 'week' ? v.isNew : inWin(v.p)))
     .sort((a, b) => nsort === 'x' ? (b.x ?? 0) - (a.x ?? 0) : nsort === 'v' ? b.v - a.v : b.p.localeCompare(a.p))
   const themesHere = [...new Set([...d.rows.map(v => v.theme), ...(s?.videos ?? []).map(v => v.th)])].filter(t => t !== 'other')
   return (
     <Section id="ci-top" eyebrow="Explore" title="Videos"
-      sub="Slice by source, time and theme. Our creators’ videos are ranked by the workspaces they drove (click a column to sort); the niche scan’s by how far they beat their own channel.">
+      sub={<>Slice by source, time and theme. Our creators’ videos are ranked by the workspaces they drove (click a column to sort); the niche scan’s by how far they beat their own channel. {d.untracked.length ? <>{UNT_BADGE} marks {d.untracked.length} newer Clay-linked video{d.untracked.length === 1 ? '' : 's'} by our creators that the program sheet doesn’t list: their link’s workspaces show, but they aren’t judged or counted in the program’s totals. Sponsored? Add a row to the sheet’s Placements tab.</> : null}</>}>
       <div className="flex flex-wrap items-center gap-2">
         <Chip on={src === 'ours'} onClick={() => setSrc('ours')}>Our creators · workspaces</Chip>
         {s && <Chip on={src === 'niche'} onClick={() => setSrc('niche')}>Niche scan · views</Chip>}
@@ -554,20 +575,21 @@ function Explorer({ d, thumbs, open }: { d: CreatorsData; thumbs: Record<string,
                     <span className="flex flex-col min-w-0">
                       {v.url && !v.group ? <a href={v.url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="font-medium leading-snug hover:underline line-clamp-2">{v.title}</a>
                         : <span className="font-medium leading-snug line-clamp-2" title={v.group?.titles.join('\n')}>{v.title}</span>}
-                      <span className="text-[13px]" style={{ color: T.muted }}>{v.creator}{v.fit ? ` · ${v.fit}` : ''}{v.subs ? ` · ${compact(v.subs)} subs` : ''}{v.live ? ` · live ${v.live}` : ''}</span>
+                      <span className="text-[13px]" style={{ color: T.muted }}>{v.creator}{v.fit ? ` · ${v.fit}` : ''}{v.subs ? ` · ${compact(v.subs)} subs` : ''}{v.live ? ` · live ${v.live}` : ''}{v.group ? ` · ${v.group.titles.length} videos` : ''}</span>
+                      {v.untracked && <span className="mt-1">{UNT_BADGE}</span>}
                     </span>
                   </div>
                 </td>
                 <td className="px-3 py-2.5"><span className="flex flex-col"><span>{themeLabel(v.theme)}</span><span className="text-[13px]" style={{ color: T.muted }}>{v.placement}</span></span></td>
                 <td className={num} style={mono}>{fmtInt(v.views)}</td>
                 <td className={num} style={{ ...mono, color: v.multiple == null ? T.faint : v.multiple >= 2 ? GOOD.fg : v.multiple < 0.7 ? T.neg : T.ink }}>{v.multiple == null ? '–' : `${r1(v.multiple)}×`}</td>
-                <td className={num} style={{ ...mono, fontWeight: 600 }}>{fmtInt(v.m.ws)}</td>
+                <td className={num} style={{ ...mono, fontWeight: 600 }}>{v.untracked && !v.token ? <span className="text-[12px] font-normal" style={{ color: T.faint }} title="The link has no ?via= token, so its signups can’t be counted">no token</span> : fmtInt(v.m.ws)}</td>
                 <td className={num} style={mono}>{fmtInt(v.m.t13)}</td>
                 <td className={num} style={mono}>{v.m.mat ? fmtPct(v.m.act / v.m.mat, 0) : '–'}</td>
                 <td className={num} style={mono}>{fmtInt(v.m.paid)}</td>
                 <td className={num} style={{ ...mono, fontWeight: 600 }}>{r1(v.perK)}</td>
                 <td className="px-3 py-2.5"><Spark xs={v.spark} /></td>
-                <td className="px-3 py-2.5 pr-5 sm:pr-8">{v.young ? <Badge tone={NEW}>Too new</Badge> : v.attribution === 'direct' ? <Badge tone={resultTone(v.result)}>{RESULT_LABEL[v.result]}</Badge>
+                <td className="px-3 py-2.5 pr-5 sm:pr-8">{v.untracked ? <span className="text-[12px]" style={{ color: T.faint }}>not judged</span> : v.young ? <Badge tone={NEW}>Too new</Badge> : v.attribution === 'direct' ? <Badge tone={resultTone(v.result)}>{RESULT_LABEL[v.result]}</Badge>
                   : <Badge tone={MID}>{v.attribution === 'shared' ? 'Shared link' : ATTRIBUTION[v.attribution]}</Badge>}</td>
               </tr>))}</tbody>
           </table>
@@ -721,99 +743,39 @@ function WinnersLosers({ d }: { d: CreatorsData }) {
   )
 }
 
-// ── 2. To review: what the daily sync found that needs a person ──────────────────
-const KIND: Record<ReviewKind, string> = { review: 'Check', standing: 'Standing link', sheet: 'Already on the sheet' }
-function ReviewRow({ v }: { v: ReviewVideo }) {
+// ── 7. Creators to work with (affiliate hunting) ─────────────────────────────────
+function Hunt({ d }: { d: CreatorsData }) {
+  if (!d.recruits.length) return null
+  const shown = d.recruits.slice(0, 8)
   return (
-    <tr style={{ borderBottom: `1px solid ${T.border}` }}>
-      <td className="py-2 pr-3"><a href={ytUrl(v.vid)} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">{v.title}</a></td>
-      <td className="py-2 pr-3 whitespace-nowrap" style={mono}>{v.live}</td>
-      <td className="py-2 pr-3">{v.token ? <code className="text-[13px]">{v.token}</code> : v.link ? <code className="text-[12px]" title="A link with no ?via= token, so its signups can’t be counted">{v.link.replace(/^https?:\/\//, "")}</code> : <span className="text-[12px]" style={{ color: T.muted }}>no token</span>}</td>
-      <td className={num} style={mono}>{v.ws == null ? '–' : fmtInt(v.ws)}</td>
-      <td className={num} style={mono}>{fmtInt(v.views)}</td>
-      <td className="py-2 pl-3"><Badge tone={v.kind === 'review' ? NEW : MID}>{KIND[v.kind]}</Badge></td>
-    </tr>
-  )
-}
-function ReviewHead() {
-  return <thead><tr style={head}><th className={`${th} text-left pl-0`}>Video</th><th className={`${th} text-left`}>Live</th><th className={`${th} text-left`}>Link token</th>
-    <th className={`${th} text-right`}>Workspaces</th><th className={`${th} text-right`}>Views</th><th className={`${th} text-left pl-3`}>Label</th></tr></thead>
-}
-function ReviewGroupBlock({ g }: { g: ReviewGroup }) {
-  const check = g.videos.filter(v => v.kind === 'review'), rest = g.videos.filter(v => v.kind !== 'review')
-  const sheet = rest.filter(v => v.kind === 'sheet').length
-  const restLabel = [g.standing.length ? `${rest.length - sheet} on their standing link${g.standing.length > 1 ? 's' : ''} ${g.standing.join(', ')}` : '', sheet ? `${sheet} already on the sheet` : ''].filter(Boolean).join(' · ')
-  return (
-    <div className="rounded-xl p-4" style={{ background: '#fff' }}>
-      <p className="text-[15px] font-semibold">{g.creator} <span className="text-[13px] font-normal" style={{ color: T.muted }}>· {check.length ? `${check.length} to check` : 'nothing to check'}{restLabel ? ` · ${restLabel}` : ''}</span></p>
-      {check.length > 0 && <div className="overflow-x-auto"><table className="w-full text-[14px] mt-2" style={{ minWidth: 620 }}><ReviewHead /><tbody>{check.map(v => <ReviewRow key={v.vid} v={v} />)}</tbody></table></div>}
-      {rest.length > 0 && <details className="mt-2">
-        <summary className="cursor-pointer select-none text-[13px]" style={{ color: T.muted }}>Show the {rest.length} other video{rest.length > 1 ? 's' : ''}</summary>
-        <div className="overflow-x-auto"><table className="w-full text-[14px] mt-2" style={{ minWidth: 620 }}><ReviewHead /><tbody>{rest.map(v => <ReviewRow key={v.vid} v={v} />)}</tbody></table></div>
-      </details>}
-    </div>
-  )
-}
-/** Count of things waiting on a person: videos to check, untracked links, undecided recruits. */
-const reviewCount = (d: CreatorsData) =>
-  d.reviewGroups.reduce((n, g) => n + g.review, 0) + d.unmapped.filter(u => u.m.ws > 0).length + d.recruits.filter(r => !r.decision).length
-function ToReview({ d }: { d: CreatorsData }) {
-  const toCheck = d.reviewGroups.reduce((n, g) => n + g.review, 0)
-  const active = d.reviewGroups.filter(g => g.review > 0), quiet = d.reviewGroups.filter(g => g.review === 0)
-  const links = d.unmapped.filter(u => u.m.ws > 0), undecided = d.recruits.filter(r => !r.decision).length
-  return (
-    <Section id="ci-review" eyebrow="Needs a person" title={`To review (${reviewCount(d)})`}
-      sub={`What the daily sync found that it can’t decide on its own: ${toCheck} video${toCheck === 1 ? '' : 's'} that may be missing from the program sheet, ${links.length} link${links.length === 1 ? '' : 's'} bringing signups that the sheet doesn’t track, ${undecided} creator${undecided === 1 ? '' : 's'} outside the program to decide on. Sheet imported ${d.listAt.slice(0, 10)}.`}>
-      <div className="rounded-2xl p-5 flex flex-col gap-3" style={{ background: T.tile }}>
-        <div>
-          <Eyebrow>Our creators’ newer videos with a Clay link, not in the sheet ({d.candidates.length})</Eyebrow>
-          <p className="text-[13px] mt-1" style={{ color: T.muted }}>
-            Grouped by creator. <b>Check</b>: a link used once, or a short link with no token, so it may be a sponsored video. Sponsored? Add it as a row on the sheet’s Placements tab and it’s counted from the next morning. <b>Standing link</b>: the same link is on 2+ of their videos, their everyday affiliate link; nothing to do. <b>Already on the sheet</b>: the link is on a sheet row, so its signups are counted there. Workspaces are the link’s warehouse total since Apr 6.
-          </p>
-        </div>
-        {active.length === 0 && <p className="text-[14px]">Nothing to check: every newer Clay link is a standing link or already on the sheet.</p>}
-        {active.map(g => <ReviewGroupBlock key={g.creator} g={g} />)}
-        {quiet.length > 0 && <details>
-          <summary className="cursor-pointer select-none text-[13px]" style={{ color: T.muted }}>{quiet.length} creator{quiet.length > 1 ? 's' : ''} with only standing or already-counted links</summary>
-          <div className="flex flex-col gap-3 mt-3">{quiet.map(g => <ReviewGroupBlock key={g.creator} g={g} />)}</div>
-        </details>}
-      </div>
-      <div className="grid gap-6 grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="rounded-2xl p-5 overflow-x-auto" style={{ background: T.tile }}>
-          <Eyebrow>Links bringing signups that the sheet doesn’t track ({links.length})</Eyebrow>
-          <p className="text-[13px] mt-1" style={{ color: T.muted }}>Clay affiliate links (?via=) with new workspaces since Apr 6 that no sheet row lists. Find whose it is (the channel shows when the roster knows), then add it to the sheet or tell the affiliate team.</p>
-          <table className="w-full text-[14px] mt-2" style={{ minWidth: 340 }}>
-            <thead><tr style={head}><th className={`${th} text-left pl-0`}>Token</th><th className={`${th} text-right`}>Visitors</th><th className={`${th} text-right`}>Workspaces</th><th className={`${th} text-right`}>Paid</th></tr></thead>
-            <tbody>{links.slice(0, 12).map(u => <tr key={u.tok} style={{ borderBottom: `1px solid ${T.border}` }}><td className="py-2"><code className="text-[13px]">{u.tok}</code>{u.channel ? <span className="text-[12px]" style={{ color: T.muted }}> · {u.channel}</span> : null}</td><td className={num} style={mono}>{fmtInt(u.m.vis)}</td><td className={num} style={mono}>{fmtInt(u.m.ws)}</td><td className={num} style={mono}>{fmtInt(u.m.paid)}</td></tr>)}</tbody>
-          </table>
-        </div>
-        <div className="rounded-2xl p-5 overflow-x-auto" style={{ background: T.tile }}>
-          <Eyebrow>Creators outside the program who link to or talk about Clay ({d.recruits.length})</Eyebrow>
-          <p className="text-[13px] mt-1" style={{ color: T.muted }}>{d.recruits.length ? <>From the creator roster{d.rosterAt ? ` of ${d.rosterAt.slice(0, 10)}` : ''}: channels in the niche whose newest 50 uploads name Clay or link to it. Affiliate = their own ?via= link, so they already earn on Clay signups. Mark Recruit, Track or Ignore in the sheet’s Creators tab; Ignore hides them here.</> : 'No creator roster yet: it’s built weekly with the niche scan.'}</p>
-          {d.recruits.length > 0 && <table className="w-full text-[14px] mt-2" style={{ minWidth: 640 }}>
-            <thead><tr style={head}><th className={`${th} text-left pl-0`}>Channel</th><th className={`${th} text-left`}>Status</th><th className={`${th} text-right`}>Subscribers</th><th className={`${th} text-right`}>Median views</th><th className={`${th} text-right`}>Clay videos</th><th className={`${th} text-left`}>Latest Clay video</th><th className={`${th} text-right`}>Workspaces</th></tr></thead>
-            <tbody>{d.recruits.slice(0, 20).map(r => <tr key={r.id} style={{ borderBottom: `1px solid ${T.border}` }}>
-              <td className="py-2 pr-3"><a href={r.url} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">{r.name}</a>{r.isNew ? <span className="ml-1"><Badge tone={NEW}>new</Badge></span> : null}{r.decision ? <span className="text-[12px]" style={{ color: T.muted }}> · {r.decision}</span> : null}</td>
-              <td className="py-2 pr-3">{r.status}{r.tokens.length ? <span className="text-[12px]" style={{ color: T.muted }}> · <code>{r.tokens[0]}</code></span> : null}</td>
-              <td className={num} style={mono}>{r.subs == null ? '–' : compact(r.subs)}</td><td className={num} style={mono}>{r.median == null ? '–' : compact(r.median)}</td>
-              <td className={num} style={mono}>{Math.max(r.clayTitles, r.clayLinks)} of {r.checked}</td>
-              <td className="py-2 pr-3 text-[13px]">{r.lastClay ? <a href={ytUrl(r.lastClay.vid)} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">{r.lastClay.date}</a> : '–'}</td>
-              <td className={num} style={mono}>{r.tokens.length ? fmtInt(r.m.ws) : '–'}</td></tr>)}</tbody>
-          </table>}
-        </div>
-      </div>
+    <Section id="ci-hunt" eyebrow="Affiliate hunting" title="Creators to work with"
+      sub={`Channels in the niche, outside the program, already linking to or talking about Clay. Affiliates first: they have their own Clay link, so they already earn on signups. From the weekly roster${d.rosterAt ? ` of ${d.rosterAt.slice(0, 10)}` : ''}; mark Recruit, Track or Ignore in the sheet’s Creators tab (Ignore hides them).`}>
+      <Card className="p-5 sm:p-8 overflow-x-auto">
+        <table className="w-full text-[14px]" style={{ minWidth: 720 }}>
+          <thead><tr style={head}><th className={`${th} text-left pl-0`}>Creator</th><th className={`${th} text-left`}>Why</th><th className={`${th} text-right`}>Subscribers</th><th className={`${th} text-right`}>Median views</th>
+            <th className={`${th} text-right`}>Workspaces</th><th className={`${th} text-left`}>Latest Clay video</th></tr></thead>
+          <tbody>{shown.map(r => <tr key={r.id} style={{ borderBottom: `1px solid ${T.border}` }}>
+            <td className="py-2.5 pr-3"><a href={r.url} target="_blank" rel="noreferrer" className="font-medium underline-offset-2 hover:underline">{r.name}</a>{r.isNew ? <span className="ml-1.5"><Badge tone={NEW}>New</Badge></span> : null}{r.decision ? <span className="text-[12px]" style={{ color: T.muted }}> · {r.decision}</span> : null}</td>
+            <td className="py-2.5 pr-3">{r.status === 'Affiliate' ? <Badge tone={GOOD}>Affiliate link</Badge> : <Badge tone={MID}>Mentions Clay</Badge>}{r.tokens.length ? <code className="ml-1.5 text-[12px]">{r.tokens[0]}</code> : null}</td>
+            <td className={num} style={mono}>{r.subs == null ? '–' : compact(r.subs)}</td><td className={num} style={mono}>{r.median == null ? '–' : compact(r.median)}</td>
+            <td className={num} style={{ ...mono, fontWeight: 600 }}>{r.tokens.length ? fmtInt(r.m.ws) : '–'}</td>
+            <td className="py-2.5 pl-3 text-[13px]">{r.lastClay ? <a href={ytUrl(r.lastClay.vid)} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline line-clamp-1" title={r.lastClay.title}>{r.lastClay.title}</a> : '–'}<span className="block" style={{ color: T.muted, ...mono }}>{r.lastClay?.date ?? ''}</span></td>
+          </tr>)}</tbody>
+        </table>
+        {d.recruits.length > shown.length && <p className="text-[13px] mt-3" style={{ color: T.muted }}>Top {shown.length} of {d.recruits.length}. The full list is in the roster sheet.</p>}
+      </Card>
     </Section>
   )
 }
 
-// ── 7. Data checks (folded) ────────────────────────────────────────────────────
+// ── 8. Data checks (folded) ────────────────────────────────────────────────────
 function DataChecks({ d }: { d: CreatorsData }) {
   return (
     <section id="ci-data" className="scroll-mt-36">
       <details className="rounded-2xl" style={{ background: T.tile }}>
-        <summary className="cursor-pointer select-none px-5 py-4 text-[16px] font-semibold">Data checks: program funnel, Rewardful vs warehouse</summary>
+        <summary className="cursor-pointer select-none px-5 py-4 text-[16px] font-semibold">Data checks: program funnel, untracked links, Rewardful vs warehouse</summary>
         <div className="px-5 pb-6 flex flex-col gap-6">
-          <p className="text-[13px]" style={{ color: T.muted }}>For whoever reports the program’s numbers: how far people get from a view to a paid workspace, and whether the sheet’s Rewardful signups agree with the warehouse (red = more than 40% apart).</p>
+          <p className="text-[13px]" style={{ color: T.muted }}>For whoever reports the program’s numbers: how far people get from a view to a paid workspace, Clay links bringing signups that the sheet doesn’t list (the channel shows when the roster knows it), and whether the sheet’s Rewardful signups agree with the warehouse (red = more than 40% apart).</p>
           <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-9">
             {d.funnel.map(s => {
               const conv = s.value != null && s.of?.value ? s.value / s.of.value : null
@@ -827,7 +789,15 @@ function DataChecks({ d }: { d: CreatorsData }) {
               )
             })}
           </div>
-          <div className="overflow-x-auto" style={{ maxWidth: 640 }}>
+          <div className="grid gap-6 grid-cols-1 lg:grid-cols-2">
+          <div className="overflow-x-auto">
+            <Eyebrow>Clay links with signups that no sheet row lists</Eyebrow>
+            <table className="w-full text-[14px] mt-2" style={{ minWidth: 340 }}>
+              <thead><tr style={head}><th className={`${th} text-left pl-0`}>Token</th><th className={`${th} text-right`}>Visitors</th><th className={`${th} text-right`}>Workspaces</th><th className={`${th} text-right`}>Paid</th></tr></thead>
+              <tbody>{d.unmapped.slice(0, 10).map(u => <tr key={u.tok} style={{ borderBottom: `1px solid ${T.border}` }}><td className="py-2"><code className="text-[13px]">{u.tok}</code>{u.channel ? <span className="text-[12px]" style={{ color: T.muted }}> · {u.channel}</span> : null}</td><td className={num} style={mono}>{fmtInt(u.m.vis)}</td><td className={num} style={mono}>{fmtInt(u.m.ws)}</td><td className={num} style={mono}>{fmtInt(u.m.paid)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <div className="overflow-x-auto">
             <Eyebrow>Rewardful signups vs warehouse workspaces</Eyebrow>
             <table className="w-full text-[14px] mt-2" style={{ minWidth: 340 }}>
               <thead><tr style={head}><th className={`${th} text-left pl-0`}>Token</th><th className={`${th} text-right`}>Rewardful</th><th className={`${th} text-right`}>Warehouse</th><th className={`${th} text-right`}>Ratio</th></tr></thead>
@@ -836,6 +806,7 @@ function DataChecks({ d }: { d: CreatorsData }) {
                 return <tr key={r.token} style={{ borderBottom: `1px solid ${T.border}` }}><td className="py-2"><code className="text-[13px]">{r.token}</code> <span className="text-[12px]" style={{ color: T.muted }}>{r.creator}</span></td><td className={num} style={mono}>{fmtInt(r.rewardful)}</td><td className={num} style={mono}>{fmtInt(r.warehouse)}</td><td className={num} style={{ ...mono, color: off ? T.neg : T.ink }}>{x == null ? '–' : `${x.toFixed(2)}×`}</td></tr>
               })}</tbody>
             </table>
+          </div>
           </div>
           <p className="text-[13px]" style={{ color: T.muted }}>
             Program links drove {fmtInt(d.program.ws)} of {fmtInt(d.all.ws)} affiliate-link workspaces since Apr 6 ({fmtPct(d.programShare, 0)}). Data through {d.dataEnd}; video stats updated {d.fetchedAt.slice(0, 10)}; creator list imported from the program sheet {d.listAt.slice(0, 10)}.

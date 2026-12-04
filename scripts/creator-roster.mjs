@@ -59,8 +59,9 @@ async function get(path, cost = 1) {
 const secs = iso => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso ?? '') ?? []; return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) }
 const median = xs => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null }
 /** Clay the product, not pottery: clay.com / Claygent, or "Clay" next to a GTM word. */
-const GTM = /\b(gtm|lead|leads|enrich\w*|outbound|cold|email|sales|prospect\w*|tutorial|course|apollo|n8n|claude|crm|table|waterfall|agency|signals?|workflow|ai|automation|engineer\w*|b2b|linkedin|scrap\w*)\b/i
-const clayTitle = t => /clay\.com|claygent/i.test(t ?? '') || (/\bclay\b/i.test(t ?? '') && GTM.test(t ?? ''))
+const GTM = /\b(gtm|lead|leads|enrich\w*|outbound|cold|email|sales|prospect\w*|apollo|n8n|claude|crm|table|waterfall|agency|signals?|workflow|automation|engineer\w*|b2b|linkedin|scrap\w*)\b/i
+const POTTERY = /\b(pot|pots|pottery|ceramics?|sculpt\w*|handmade|polymer|diy|kiln|wheel|glaze)\b/i
+const clayTitle = t => /clay\.com|claygent/i.test(t ?? '') || (/\bclay\b/i.test(t ?? '') && GTM.test(t ?? '') && !POTTERY.test(t ?? ''))
 /** A link to Clay itself (clay.com, clay.run or the clay.link short links sponsors get), not any ?via= link (many tools use Rewardful-style ?via= tokens). */
 const CLAY_URL = /https?:\/\/(?:www\.)?(?:app\.)?clay\.(?:com|run|link)\b[^\s)\]"'<>]*/gi
 /** Or any URL on a line that names Clay ("Try Clay: https://bit.ly/…"): creators often use their own shortener. */
