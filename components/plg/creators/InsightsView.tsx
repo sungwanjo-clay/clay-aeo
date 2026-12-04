@@ -17,8 +17,6 @@ const num = 'px-3 py-2.5 text-right whitespace-nowrap'
 const GOOD = { bg: '#E3F1E8', fg: '#1F6B3E' }, BAD = { bg: '#FCE9E2', fg: T.neg }, MID = { bg: '#EFEEEA', fg: T.muted }, NEW = { bg: '#E4ECFD', fg: '#2F5BEA' }
 const compact = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1e4 ? `${Math.round(x / 1e3)}K` : fmtInt(x))
 const ytUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`
-const TALK_DAYS = 30
-const plusIso = (iso: string, days: number) => new Date(Date.parse(iso) + days * 864e5).toISOString().slice(0, 10)
 const ageDays = (p: string, now: string) => Math.max(0, Math.round((Date.parse(now) - Date.parse(p)) / 864e5))
 
 const UNT_BADGE = <Badge tone={{ bg: '#FDF3DC', fg: '#8A5A00' }}>Not in sheet</Badge>
@@ -423,12 +421,6 @@ function ThisWeek({ s, d, open }: { s: ScanDoc; d: CreatorsData; open: Open }) {
     .map(x => ({ ...x, d: x.r - x.p })).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 6)
   const since = s.prevFetchedAt ? `since the last scan (${s.prevFetchedAt.slice(0, 10)})` : `in the last ${SCAN.newDays} days (first scan)`
   const [more, setMore] = useState(false)
-  // Clay named in the title, no Clay link: the roster's "talks about Clay" channels, plus scan videos naming Clay.
-  const cut = plusIso(s.fetchedAt, -TALK_DAYS), seenT = new Set<string>()
-  const talk = [
-    ...d.recruits.filter(r => r.status === 'Talks Clay' && r.lastClay && r.lastClay.date >= cut).map(r => ({ vid: r.lastClay!.vid, title: r.lastClay!.title, date: r.lastClay!.date, channel: r.name, subs: r.subs, views: null as number | null })),
-    ...s.videos.filter(v => !s.channels[v.c]?.program && v.p >= cut && mentionsClay(v.t)).map(v => ({ vid: v.id, title: v.t, date: v.p, channel: s.channels[v.c]?.t ?? '—', subs: s.channels[v.c]?.subs ?? null, views: v.v as number | null })),
-  ].filter(t => !seenT.has(t.vid) && !!seenT.add(t.vid)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8)
   return (
     <Section id="ci-week" eyebrow="Pulse" title="New this week"
       sub={`Videos first seen ${since} on the ${s.pool.channels} tracked channels, title terms rising against the past year, and themes gaining or losing hits. Early multiples are views so far against the channel’s median, so they can only go up. Signups show only for our creators’ videos; the rest carry no Clay link. Click a video for its details.`}>
@@ -445,16 +437,6 @@ function ThisWeek({ s, d, open }: { s: ScanDoc; d: CreatorsData; open: Open }) {
           {fresh.length ? <NicheTable rows={fresh.slice(0, more ? 40 : 15)} s={s} d={d} showTheme showAge open={open} /> : <p className="text-[14px]" style={{ color: T.muted }}>No new videos in this scan.</p>}
           {fresh.length > 15 && <button type="button" onClick={() => setMore(x => !x)} className="self-start text-[14px] underline">{more ? 'Show top 15' : `Show ${Math.min(40, fresh.length) - 15} more`}</button>}
         </Card>
-        {talk.length > 0 && <Card className="p-5 sm:p-8 flex flex-col gap-3 min-w-0">
-          <H2>Talking about Clay</H2>
-          <p className="text-[14px]" style={{ color: T.muted }}>Other creators’ videos from the last {TALK_DAYS} days that name Clay in the title but don’t link to it: what people are saying about Clay, and creators who might add a link. Views only.</p>
-          <ul className="flex flex-col">{talk.map(t => (
-            <li key={t.vid} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" style={{ borderBottom: `1px solid ${T.border}` }}>
-              <span className="min-w-0"><a href={ytUrl(t.vid)} target="_blank" rel="noreferrer" className="font-medium hover:underline">{t.title}</a>
-                <span className="block text-[13px]" style={{ color: T.muted }}>{t.channel}{t.subs ? ` · ${compact(t.subs)} subs` : ''}</span></span>
-              <span className="text-[13px] whitespace-nowrap" style={{ ...mono, color: T.muted }}>{t.date}{t.views != null ? ` · ${fmtInt(t.views)} views` : ''}</span>
-            </li>))}</ul>
-        </Card>}
         <div className="grid gap-6 grid-cols-1 lg:grid-cols-3 min-w-0">
           <Card className="p-5 sm:p-8 flex flex-col gap-3">
             <H2>Rising terms</H2>
@@ -743,26 +725,27 @@ function WinnersLosers({ d }: { d: CreatorsData }) {
   )
 }
 
-// ── 7. Creators to work with (affiliate hunting) ─────────────────────────────────
+// ── 7. Creators to work with (talking about Clay, not partnered) ─────────────────
 function Hunt({ d }: { d: CreatorsData }) {
-  if (!d.recruits.length) return null
-  const shown = d.recruits.slice(0, 8)
+  if (!d.prospects.length && !d.rosterAt) return null
+  const shown = d.prospects.slice(0, 10)
   return (
     <Section id="ci-hunt" eyebrow="Affiliate hunting" title="Creators to work with"
-      sub={`Channels in the niche, outside the program, already linking to or talking about Clay. Affiliates first: they have their own Clay link, so they already earn on signups. From the weekly roster${d.rosterAt ? ` of ${d.rosterAt.slice(0, 10)}` : ''}; mark Recruit, Track or Ignore in the sheet’s Creators tab (Ignore hides them).`}>
+      sub={`Creators in the niche who talk about Clay but aren’t partnered: Clay in their video titles, no Clay affiliate link, not in the program. Newest Clay video first. From the weekly roster${d.rosterAt ? ` of ${d.rosterAt.slice(0, 10)}` : ''} and the niche scan; mark Recruit, Track or Ignore in the sheet’s Creators tab (Ignore hides them).`}>
       <Card className="p-5 sm:p-8 overflow-x-auto">
+        {shown.length === 0 ? <p className="text-[14px]" style={{ color: T.muted }}>No one outside the program and the affiliate program is talking about Clay right now.</p> :
         <table className="w-full text-[14px]" style={{ minWidth: 720 }}>
-          <thead><tr style={head}><th className={`${th} text-left pl-0`}>Creator</th><th className={`${th} text-left`}>Why</th><th className={`${th} text-right`}>Subscribers</th><th className={`${th} text-right`}>Median views</th>
-            <th className={`${th} text-right`}>Workspaces</th><th className={`${th} text-left`}>Latest Clay video</th></tr></thead>
+          <thead><tr style={head}><th className={`${th} text-left pl-0`}>Creator</th><th className={`${th} text-right`}>Subscribers</th><th className={`${th} text-right`}>Median views</th>
+            <th className={`${th} text-right`}>Clay videos</th><th className={`${th} text-left`}>Latest video about Clay</th></tr></thead>
           <tbody>{shown.map(r => <tr key={r.id} style={{ borderBottom: `1px solid ${T.border}` }}>
             <td className="py-2.5 pr-3"><a href={r.url} target="_blank" rel="noreferrer" className="font-medium underline-offset-2 hover:underline">{r.name}</a>{r.isNew ? <span className="ml-1.5"><Badge tone={NEW}>New</Badge></span> : null}{r.decision ? <span className="text-[12px]" style={{ color: T.muted }}> · {r.decision}</span> : null}</td>
-            <td className="py-2.5 pr-3">{r.status === 'Affiliate' ? <Badge tone={GOOD}>Affiliate link</Badge> : <Badge tone={MID}>Mentions Clay</Badge>}{r.tokens.length ? <code className="ml-1.5 text-[12px]">{r.tokens[0]}</code> : null}</td>
             <td className={num} style={mono}>{r.subs == null ? '–' : compact(r.subs)}</td><td className={num} style={mono}>{r.median == null ? '–' : compact(r.median)}</td>
-            <td className={num} style={{ ...mono, fontWeight: 600 }}>{r.tokens.length ? fmtInt(r.m.ws) : '–'}</td>
-            <td className="py-2.5 pl-3 text-[13px]">{r.lastClay ? <a href={ytUrl(r.lastClay.vid)} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline line-clamp-1" title={r.lastClay.title}>{r.lastClay.title}</a> : '–'}<span className="block" style={{ color: T.muted, ...mono }}>{r.lastClay?.date ?? ''}</span></td>
+            <td className={num} style={mono}>{fmtInt(r.clayVideos)}</td>
+            <td className="py-2.5 pl-3 text-[13px]"><a href={ytUrl(r.latest.vid)} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline line-clamp-1" title={r.latest.title}>{r.latest.title}</a>
+              <span className="block" style={{ color: T.muted, ...mono }}>{r.latest.date}{r.latest.views != null ? ` · ${fmtInt(r.latest.views)} views` : ''}</span></td>
           </tr>)}</tbody>
-        </table>
-        {d.recruits.length > shown.length && <p className="text-[13px] mt-3" style={{ color: T.muted }}>Top {shown.length} of {d.recruits.length}. The full list is in the roster sheet.</p>}
+        </table>}
+        <p className="text-[13px] mt-3" style={{ color: T.muted }}>{d.prospects.length > shown.length ? `Top ${shown.length} of ${d.prospects.length}. ` : ''}{d.affiliates.n ? `Not listed: ${d.affiliates.n} creators already in the affiliate program (their own Clay link), who drove ${fmtInt(d.affiliates.ws)} workspaces since Apr 6; their links are under Data checks.` : ''}</p>
       </Card>
     </Section>
   )

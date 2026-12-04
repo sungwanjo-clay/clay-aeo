@@ -114,7 +114,7 @@ const scenarios = [
   ['creator list not synced', (() => { const d = clone(); delete d['youtube/creators']; return d })(), /creator program list isn’t synced/, '#insights'],
   ['no niche scan yet', (() => { const d = clone(); delete d['youtube/scan']; return d })(), /No niche scan yet/, '#insights'],
   // The creator roster (weekly) and the daily sheet pull: their tables show; without a roster the tab still renders.
-  ...(clone()['youtube/roster'] ? [['roster lists creators outside the program', clone(), /Creators to work with[\s\S]*Affiliate link/i, '#insights']] : []),
+  ...(clone()['youtube/roster'] ? [['roster lists creators outside the program', clone(), /Creators to work with[\s\S]*talk about Clay but aren’t partnered[\s\S]*Latest video about Clay/i, '#insights']] : []),
   ['no roster yet', (() => { const d = clone(); delete d['youtube/roster']; return d })(), /videos to make next[\s\S]*Winners vs losers[\s\S]*Data checks/i, '#insights'],
   ...(clone()['youtube/creators']?.candidates?.length ? [['sheet candidates listed', clone(), /Not in sheet marks \d+ newer Clay-linked videos?/i, '#insights']] : []),
   // Our creators' Clay-linked videos missing from the sheet join the Videos table: a standing link (2+ videos) is one row.

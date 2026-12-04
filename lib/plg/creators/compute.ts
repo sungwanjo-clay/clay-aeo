@@ -36,6 +36,9 @@ export type RosterRow = {
 }
 export type RosterDoc = { builtAt: string; rows: RosterRow[] }
 export type Recruit = RosterRow & { m: Wk; isNew: boolean }
+/** A creator who talks about Clay but isn't partnered: no Clay affiliate link, not in the program, not a brand. */
+export type Prospect = { id: string; name: string; url: string; subs: number | null; median: number | null; clayVideos: number
+  latest: { vid: string; title: string; date: string; views: number | null }; isNew: boolean; decision: string | null }
 export type Candidate = { vid: string; creator: string | null; title: string; live: string; token: string; views: number; known: boolean; /** first Clay link's URL (syncs from Dec 4) */ link?: string }
 /**
  * A newer video on a program channel, labelled for review:
@@ -148,6 +151,8 @@ export type CreatorsData = {
   unmapped: { tok: string; m: Wk; channel: string | null }[]
   /** Creators outside the program who link to or talk about Clay (roster), with their tokens' warehouse totals. */
   recruits: Recruit[]; rosterAt: string | null
+  /** Creators to work with: talking about Clay, not partnered (newest Clay video first). */
+  prospects: Prospect[]; affiliates: { n: number; ws: number }
   reconcile: { token: string; creator: string; rewardful: number; warehouse: number }[]
 }
 
@@ -612,6 +617,28 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
     }
   }
 
+  // Creators to work with: Clay in their titles, no Clay link of their own (the roster's "Talks Clay"), plus scan channels
+  // whose videos name Clay and the roster doesn't know as an affiliate, program creator or brand.
+  const rosterBy = new Map((roster?.rows ?? []).map(r => [r.id, r]))
+  const prospectBy = new Map<string, Prospect>()
+  for (const r of roster?.rows ?? []) {
+    if (r.status !== 'Talks Clay' || r.decision === 'Ignore' || !r.lastClay || !mentionsClay(r.lastClay.title)) continue
+    prospectBy.set(r.id, { id: r.id, name: r.name, url: r.url, subs: r.subs, median: r.median, clayVideos: r.clayTitles, latest: { ...r.lastClay, views: null },
+      isNew: r.firstSeen > firstBuild && r.firstSeen > plusDays(dataEnd, -14), decision: r.decision ?? null })
+  }
+  for (const v of scan?.videos ?? []) {
+    const c = scan!.channels[v.c], r = rosterBy.get(v.c)
+    if (!c || c.program || !mentionsClay(v.t) || (c.subs ?? 0) < 100) continue
+    if (r && (['Affiliate', 'Program', 'Brand'].includes(r.status) || r.decision === 'Ignore')) continue
+    const cur = prospectBy.get(v.c)
+    const latest = { vid: v.id, title: v.t, date: v.p, views: v.v }
+    if (!cur) prospectBy.set(v.c, { id: v.c, name: c.t, url: `https://www.youtube.com/channel/${v.c}`, subs: c.subs, median: c.median, clayVideos: 1, latest, isNew: !!c.isNew, decision: r?.decision ?? null })
+    else { if (!r) cur.clayVideos++; if (v.p > cur.latest.date) cur.latest = latest }
+  }
+  const prospects = [...prospectBy.values()].sort((a, b) => b.latest.date.localeCompare(a.latest.date))
+  const affRows = (roster?.rows ?? []).filter(r => r.status === 'Affiliate')
+  const affiliates = { n: affRows.length, ws: affRows.reduce((s, r) => s + r.tokens.reduce((t, k) => t + sum(wh.get(k)).ws, 0), 0) }
+
   const counted = live.filter(v => v.attribution !== 'excluded')
   const lifeViews = counted.reduce((s, v) => s + (v.views ?? 0), 0), clicks = counted.reduce((s, v) => s + (v.rw.clicks ?? 0), 0)
   const of = (label: string, value: number) => ({ label, value })
@@ -630,6 +657,6 @@ export function buildCreators(doc: CreatorsDoc, payload: unknown, dataEnd: strin
   const rd = recommend(scan, themes, facts)
   return {
     dataEnd, fetchedAt: doc.fetchedAt, listAt: doc.listAt ?? doc.fetchedAt, candidates: doc.candidates ?? [], reviewGroups, untracked, scan, ...rd, learnings: learn(scan, themes, facts, rd.recs), rows, videos: live, themes, factors, takeaway,
-    worked, failed, medianPerK, program, all, programShare: all.ws ? program.ws / all.ws : null, funnel, unmapped, reconcile, recruits, rosterAt: roster?.builtAt ?? null,
+    worked, failed, medianPerK, program, all, programShare: all.ws ? program.ws / all.ws : null, funnel, unmapped, reconcile, recruits, prospects, affiliates, rosterAt: roster?.builtAt ?? null,
   }
 }
