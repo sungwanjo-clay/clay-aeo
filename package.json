@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "build:artifact": "node scripts/build-plg-artifact.mjs",
+    "lists:build": "esbuild scripts/portfolio-lists.ts --bundle --platform=node --format=esm --outfile=dist/portfolio-lists.mjs --tsconfig=tsconfig.json --log-level=error && node dist/portfolio-lists.mjs",
     "test:audit": "esbuild scripts/audit-dashboard.ts --bundle --platform=node --format=esm --outfile=dist/audit.mjs --tsconfig=tsconfig.json --log-level=error && node dist/audit.mjs",
     "test:creators": "python3 -I tests/creator-sync.test.py",
     "test:e2e": "npm run -s test:contracts && npm run -s test:creators && node scripts/build-plg-artifact.mjs && node scripts/e2e-dashboard.mjs \"$PWD/dist/plg-artifact.html\"",

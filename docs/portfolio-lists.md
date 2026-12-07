@@ -27,7 +27,7 @@ Work in a scratch folder `W`.
    Exit 3 (tab missing, e.g. renamed): stop and report the tab name.
 4. **Current copy.** ArtifactData `get` collection `portfolio`, doc `lists` on the dashboard artifact; save the
    document's data to `W/current.json`, or use `-` in step 5 if it doesn't exist.
-5. **Build.** `npx tsx scripts/portfolio-lists.ts W/tabs.json W/current.json W/lists.json`.
+5. **Build.** `npm run -s lists:build -- W/tabs.json W/current.json W/lists.json`.
    Exit 3 (`REFUSED`: wrong header, too few rows, more than 30% of a list removed): don't write; report the reasons.
 6. **Write.** Only when step 5 printed `lists: changed`: ArtifactData `set` collection `portfolio`, doc `lists`, from
    `W/lists.json`. When it printed `lists: no change`, write nothing.

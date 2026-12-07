@@ -1,7 +1,7 @@
 /**
  * Builds the VC and Partners account lists from the extracted sheet tabs and compares them with the current copy.
  *
- *   npx tsx scripts/portfolio-lists.ts <tabs.json> <current.json | -> <out.json>
+ *   npm run -s lists:build -- <tabs.json> <current.json | -> <out.json>
  *
  * tabs.json: scripts/portfolio-lists-extract.py output. current.json: db `portfolio/lists` as saved (or "-" for the
  * copy built into the page, lib/plg/portfolio/lists.json). out.json: the document to write to db `portfolio/lists`
