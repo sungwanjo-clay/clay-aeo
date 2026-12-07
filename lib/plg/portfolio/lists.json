@@ -138,6 +138,711 @@
  ],
  "extended": [
   {
+   "name": "Taxwire",
+   "domains": [
+    "taxwire.com"
+   ]
+  },
+  {
+   "name": "Attio",
+   "domains": [
+    "attio.com"
+   ]
+  },
+  {
+   "name": "Endor Labs",
+   "domains": [
+    "endorlabs.com"
+   ]
+  },
+  {
+   "name": "AI Underwriting Co.",
+   "domains": [
+    "aiuc.com"
+   ]
+  },
+  {
+   "name": "fal",
+   "domains": [
+    "fal.ai"
+   ]
+  },
+  {
+   "name": "Tabs",
+   "domains": [
+    "tabsplatform.com"
+   ]
+  },
+  {
+   "name": "Flex",
+   "domains": [
+    "flex.one"
+   ]
+  },
+  {
+   "name": "Profound",
+   "domains": [
+    "tryprofound.com"
+   ]
+  },
+  {
+   "name": "PostHog",
+   "domains": [
+    "posthog.com"
+   ]
+  },
+  {
+   "name": "Encord",
+   "domains": [
+    "encord.com"
+   ]
+  },
+  {
+   "name": "Tavus",
+   "domains": [
+    "tavus.io"
+   ]
+  },
+  {
+   "name": "Sent",
+   "domains": [
+    "sent.dm"
+   ]
+  },
+  {
+   "name": "Warp",
+   "domains": [
+    "warp.dev"
+   ]
+  },
+  {
+   "name": "EliseAI",
+   "domains": [
+    "eliseai.com"
+   ]
+  },
+  {
+   "name": "Perplexity",
+   "domains": [
+    "perplexity.ai"
+   ]
+  },
+  {
+   "name": "Rilla",
+   "domains": [
+    "rilla.com"
+   ]
+  },
+  {
+   "name": "Nooks",
+   "domains": [
+    "nooks.in"
+   ]
+  },
+  {
+   "name": "Hightouch",
+   "domains": [
+    "hightouch.io"
+   ]
+  },
+  {
+   "name": "Amp (Sourcegraph)",
+   "domains": [
+    "sourcegraph.com"
+   ]
+  },
+  {
+   "name": "Tractian",
+   "domains": [
+    "tractian.com"
+   ]
+  },
+  {
+   "name": "HappyRobot",
+   "domains": [
+    "happyrobot.ai"
+   ]
+  },
+  {
+   "name": "fleet",
+   "domains": [
+    "fleetai.com"
+   ]
+  },
+  {
+   "name": "Granola",
+   "domains": [
+    "granola.so"
+   ]
+  },
+  {
+   "name": "Flora",
+   "domains": [
+    "florafauna.ai"
+   ]
+  },
+  {
+   "name": "Regard",
+   "domains": [
+    "regard.com"
+   ]
+  },
+  {
+   "name": "Manifest OS",
+   "domains": [
+    "manifestos.com"
+   ]
+  },
+  {
+   "name": "OpenRouter",
+   "domains": [
+    "openrouter.ai"
+   ]
+  },
+  {
+   "name": "Keycard",
+   "domains": [
+    "keycard.ai"
+   ]
+  },
+  {
+   "name": "Krea",
+   "domains": [
+    "krea.ai"
+   ]
+  },
+  {
+   "name": "Atoms",
+   "domains": [
+    "atoms.co"
+   ]
+  },
+  {
+   "name": "WithCoverage",
+   "domains": [
+    "withcoverage.com"
+   ]
+  },
+  {
+   "name": "Monid",
+   "domains": [
+    "monid.ai"
+   ]
+  },
+  {
+   "name": "Casap",
+   "domains": [
+    "casap.ai"
+   ]
+  },
+  {
+   "name": "Emergent",
+   "domains": [
+    "emergent.sh"
+   ]
+  },
+  {
+   "name": "TRM Labs",
+   "domains": [
+    "trmlabs.com"
+   ]
+  },
+  {
+   "name": "turbopuffer",
+   "domains": [
+    "turbopuffer.com"
+   ]
+  },
+  {
+   "name": "Hubble Network",
+   "domains": [
+    "hubble.com"
+   ]
+  },
+  {
+   "name": "Arcade",
+   "domains": [
+    "arcade.dev"
+   ]
+  },
+  {
+   "name": "Lovable",
+   "domains": [
+    "lovable.dev"
+   ]
+  },
+  {
+   "name": "Meticulous",
+   "domains": [
+    "meticulous.ai"
+   ]
+  },
+  {
+   "name": "Spade",
+   "domains": [
+    "spade.com"
+   ]
+  },
+  {
+   "name": "Supabase",
+   "domains": [
+    "supabase.io",
+    "supabase.com"
+   ]
+  },
+  {
+   "name": "EvenUp",
+   "domains": [
+    "evenuplaw.com"
+   ]
+  },
+  {
+   "name": "WorkOS",
+   "domains": [
+    "workos.com"
+   ]
+  },
+  {
+   "name": "Instalily",
+   "domains": [
+    "instalily.ai"
+   ]
+  },
+  {
+   "name": "Upwind",
+   "domains": [
+    "upwind.io"
+   ]
+  },
+  {
+   "name": "Order.co",
+   "domains": [
+    "order.co"
+   ]
+  },
+  {
+   "name": "Ploy",
+   "domains": [
+    "ploy.ai"
+   ]
+  },
+  {
+   "name": "Credo AI",
+   "domains": [
+    "credo.ai"
+   ]
+  },
+  {
+   "name": "Corma",
+   "domains": [
+    "corma.io"
+   ]
+  },
+  {
+   "name": "Adaptive",
+   "domains": [
+    "adaptive.build"
+   ]
+  },
+  {
+   "name": "Yardstik",
+   "domains": [
+    "yardstik.com"
+   ]
+  },
+  {
+   "name": "Healthee",
+   "domains": [
+    "healthee.co"
+   ]
+  },
+  {
+   "name": "Braintrust",
+   "domains": [
+    "braintrustdata.com"
+   ]
+  },
+  {
+   "name": "Exa",
+   "domains": [
+    "exa.ai"
+   ]
+  },
+  {
+   "name": "Embat",
+   "domains": [
+    "embat.io"
+   ]
+  },
+  {
+   "name": "Superblocks",
+   "domains": [
+    "superblocks.com"
+   ]
+  },
+  {
+   "name": "LlamaIndex",
+   "domains": [
+    "llamaindex.ai"
+   ]
+  },
+  {
+   "name": "Angle Health",
+   "domains": [
+    "angle.health"
+   ]
+  },
+  {
+   "name": "Inception",
+   "domains": [
+    "inceptionlabs.ai"
+   ]
+  },
+  {
+   "name": "Nscale",
+   "domains": [
+    "nscale.com"
+   ]
+  },
+  {
+   "name": "Norm Ai",
+   "domains": [
+    "norm.ai"
+   ]
+  },
+  {
+   "name": "Pulley",
+   "domains": [
+    "withpulley.com"
+   ]
+  },
+  {
+   "name": "mastra",
+   "domains": [
+    "mastra.ai"
+   ]
+  },
+  {
+   "name": "Henry",
+   "domains": [
+    "henry.ai"
+   ]
+  },
+  {
+   "name": "Reco",
+   "domains": [
+    "reco.ai"
+   ]
+  },
+  {
+   "name": "Merge",
+   "domains": [
+    "merge.dev"
+   ]
+  },
+  {
+   "name": "Doppel",
+   "domains": [
+    "doppel.com"
+   ]
+  },
+  {
+   "name": "Writer",
+   "domains": [
+    "writer.com"
+   ]
+  },
+  {
+   "name": "Blacksmith",
+   "domains": [
+    "blacksmith.sh"
+   ]
+  },
+  {
+   "name": "Avoca",
+   "domains": [
+    "avoca.ai"
+   ]
+  },
+  {
+   "name": "Standard Bots",
+   "domains": [
+    "standardbots.com"
+   ]
+  },
+  {
+   "name": "Listen Labs",
+   "domains": [
+    "trylistenlabs.com"
+   ]
+  },
+  {
+   "name": "Linx Security",
+   "domains": [
+    "linx.security"
+   ]
+  },
+  {
+   "name": "Crosby",
+   "domains": [
+    "crosbylegal.com",
+    "crosby.ai"
+   ]
+  },
+  {
+   "name": "Featherless AI",
+   "domains": [
+    "featherless.ai"
+   ]
+  },
+  {
+   "name": "micro1",
+   "domains": [
+    "micro1.ai"
+   ]
+  },
+  {
+   "name": "Alpaca",
+   "domains": [
+    "alpaca.markets"
+   ]
+  },
+  {
+   "name": "Protege",
+   "domains": [
+    "withprotege.ai"
+   ]
+  },
+  {
+   "name": "Resend",
+   "domains": [
+    "resend.com"
+   ]
+  },
+  {
+   "name": "DualEntry",
+   "domains": [
+    "dualentry.com"
+   ]
+  },
+  {
+   "name": "Datavations",
+   "domains": [
+    "datavations.ai"
+   ]
+  },
+  {
+   "name": "Factory",
+   "domains": [
+    "factory.ai"
+   ]
+  },
+  {
+   "name": "Tennr",
+   "domains": [
+    "tennr.com"
+   ]
+  },
+  {
+   "name": "Town",
+   "domains": [
+    "corp.town.com",
+    "town.com"
+   ]
+  },
+  {
+   "name": "Roadway",
+   "domains": [
+    "roadwayai.com"
+   ]
+  },
+  {
+   "name": "Copia",
+   "domains": [
+    "copia.io"
+   ]
+  },
+  {
+   "name": "Sequen",
+   "domains": [
+    "sequen.ai"
+   ]
+  },
+  {
+   "name": "Edra",
+   "domains": [
+    "edra.ai"
+   ]
+  },
+  {
+   "name": "Zipline",
+   "domains": [
+    "flyzipline.com"
+   ]
+  },
+  {
+   "name": "raindrop",
+   "domains": [
+    "raindrop.ai"
+   ]
+  },
+  {
+   "name": "Judgment Labs",
+   "domains": [
+    "judgmentlabs.ai"
+   ]
+  },
+  {
+   "name": "Goodfire",
+   "domains": [
+    "goodfire.ai"
+   ]
+  },
+  {
+   "name": "Inngest",
+   "domains": [
+    "inngest.com"
+   ]
+  },
+  {
+   "name": "Corgi",
+   "domains": [
+    "corgi.insure"
+   ]
+  },
+  {
+   "name": "Fora",
+   "domains": [
+    "foratravel.com"
+   ]
+  },
+  {
+   "name": "Abnormal AI",
+   "domains": [
+    "abnormal.ai"
+   ]
+  },
+  {
+   "name": "Viam",
+   "domains": [
+    "viam.com"
+   ]
+  },
+  {
+   "name": "Nitra",
+   "domains": [
+    "nitra.com"
+   ]
+  },
+  {
+   "name": "Composio",
+   "domains": [
+    "composio.dev"
+   ]
+  },
+  {
+   "name": "Ascertain",
+   "domains": [
+    "ascertain.com"
+   ]
+  },
+  {
+   "name": "UPTIQ",
+   "domains": [
+    "uptiq.ai"
+   ]
+  },
+  {
+   "name": "Clarium",
+   "domains": [
+    "clariumhealth.com"
+   ]
+  },
+  {
+   "name": "n8n",
+   "domains": [
+    "n8n.io"
+   ]
+  },
+  {
+   "name": "Nimble",
+   "domains": [
+    "nimbleway.com"
+   ]
+  },
+  {
+   "name": "Trunk",
+   "domains": [
+    "trunk.io"
+   ]
+  },
+  {
+   "name": "Heron",
+   "domains": [
+    "herondata.io"
+   ]
+  },
+  {
+   "name": "Gumloop",
+   "domains": [
+    "gumloop.com"
+   ]
+  },
+  {
+   "name": "Anterior",
+   "domains": [
+    "anterior.com"
+   ]
+  },
+  {
+   "name": "Baselane",
+   "domains": [
+    "baselane.com"
+   ]
+  },
+  {
+   "name": "Surge AI",
+   "domains": [
+    "surgehq.ai"
+   ]
+  },
+  {
+   "name": "mecka",
+   "domains": [
+    "mecka.ai"
+   ]
+  },
+  {
+   "name": "Slash",
+   "domains": [
+    "slash.com"
+   ]
+  },
+  {
+   "name": "TinyFish",
+   "domains": [
+    "tinyfish.ai"
+   ]
+  },
+  {
+   "name": "Keenable",
+   "domains": [
+    "keenable.ai"
+   ]
+  },
+  {
+   "name": "Databricks",
+   "domains": [
+    "databricks.com"
+   ]
+  },
+  {
+   "name": "Hebbia",
+   "domains": [
+    "hebbia.ai"
+   ]
+  },
+  {
    "name": "Wispr Flow",
    "domains": [
     "wispr.ai"
@@ -342,702 +1047,9 @@
    ]
   },
   {
-   "name": "Attio",
+   "name": "MongoDB",
    "domains": [
-    "attio.com"
-   ]
-  },
-  {
-   "name": "fal",
-   "domains": [
-    "fal.ai"
-   ]
-  },
-  {
-   "name": "Tabs",
-   "domains": [
-    "tabsplatform.com"
-   ]
-  },
-  {
-   "name": "Profound",
-   "domains": [
-    "tryprofound.com"
-   ]
-  },
-  {
-   "name": "PostHog",
-   "domains": [
-    "posthog.com"
-   ]
-  },
-  {
-   "name": "Encord",
-   "domains": [
-    "encord.com"
-   ]
-  },
-  {
-   "name": "Tavus",
-   "domains": [
-    "tavus.io"
-   ]
-  },
-  {
-   "name": "EliseAI",
-   "domains": [
-    "eliseai.com"
-   ]
-  },
-  {
-   "name": "Perplexity",
-   "domains": [
-    "perplexity.ai"
-   ]
-  },
-  {
-   "name": "Rilla",
-   "domains": [
-    "rilla.com"
-   ]
-  },
-  {
-   "name": "Granola",
-   "domains": [
-    "granola.so"
-   ]
-  },
-  {
-   "name": "Flora",
-   "domains": [
-    "florafauna.ai"
-   ]
-  },
-  {
-   "name": "WorkOS",
-   "domains": [
-    "workos.com"
-   ]
-  },
-  {
-   "name": "Instalily",
-   "domains": [
-    "instalily.ai"
-   ]
-  },
-  {
-   "name": "Upwind",
-   "domains": [
-    "upwind.io"
-   ]
-  },
-  {
-   "name": "Order.co",
-   "domains": [
-    "order.co"
-   ]
-  },
-  {
-   "name": "Reco",
-   "domains": [
-    "reco.ai"
-   ]
-  },
-  {
-   "name": "Resend",
-   "domains": [
-    "resend.com"
-   ]
-  },
-  {
-   "name": "Nitra",
-   "domains": [
-    "nitra.com"
-   ]
-  },
-  {
-   "name": "UPTIQ",
-   "domains": [
-    "uptiq.ai"
-   ]
-  },
-  {
-   "name": "Ploy",
-   "domains": [
-    "ploy.ai"
-   ]
-  },
-  {
-   "name": "Taxwire",
-   "domains": [
-    "taxwire.com"
-   ]
-  },
-  {
-   "name": "Endor Labs",
-   "domains": [
-    "endorlabs.com"
-   ]
-  },
-  {
-   "name": "Flex",
-   "domains": [
-    "flex.one"
-   ]
-  },
-  {
-   "name": "Sent",
-   "domains": [
-    "sent.dm"
-   ]
-  },
-  {
-   "name": "Nooks",
-   "domains": [
-    "nooks.in"
-   ]
-  },
-  {
-   "name": "Hightouch",
-   "domains": [
-    "hightouch.io"
-   ]
-  },
-  {
-   "name": "Amp (Sourcegraph)",
-   "domains": [
-    "sourcegraph.com"
-   ]
-  },
-  {
-   "name": "Regard",
-   "domains": [
-    "regard.com"
-   ]
-  },
-  {
-   "name": "WithCoverage",
-   "domains": [
-    "withcoverage.com"
-   ]
-  },
-  {
-   "name": "Warp",
-   "domains": [
-    "warp.dev"
-   ]
-  },
-  {
-   "name": "Supabase",
-   "domains": [
-    "supabase.io",
-    "supabase.com"
-   ]
-  },
-  {
-   "name": "Credo AI",
-   "domains": [
-    "credo.ai"
-   ]
-  },
-  {
-   "name": "Corma",
-   "domains": [
-    "corma.io"
-   ]
-  },
-  {
-   "name": "Adaptive",
-   "domains": [
-    "adaptive.build"
-   ]
-  },
-  {
-   "name": "Yardstik",
-   "domains": [
-    "yardstik.com"
-   ]
-  },
-  {
-   "name": "Healthee",
-   "domains": [
-    "healthee.co"
-   ]
-  },
-  {
-   "name": "Merge",
-   "domains": [
-    "merge.dev"
-   ]
-  },
-  {
-   "name": "Doppel",
-   "domains": [
-    "doppel.com"
-   ]
-  },
-  {
-   "name": "Linx Security",
-   "domains": [
-    "linx.security"
-   ]
-  },
-  {
-   "name": "Crosby",
-   "domains": [
-    "crosbylegal.com",
-    "crosby.ai"
-   ]
-  },
-  {
-   "name": "Featherless AI",
-   "domains": [
-    "featherless.ai"
-   ]
-  },
-  {
-   "name": "DualEntry",
-   "domains": [
-    "dualentry.com"
-   ]
-  },
-  {
-   "name": "Manifest OS",
-   "domains": [
-    "manifestos.com"
-   ]
-  },
-  {
-   "name": "Casap",
-   "domains": [
-    "casap.ai"
-   ]
-  },
-  {
-   "name": "Datavations",
-   "domains": [
-    "datavations.ai"
-   ]
-  },
-  {
-   "name": "AI Underwriting Co.",
-   "domains": [
-    "aiuc.com"
-   ]
-  },
-  {
-   "name": "OpenRouter",
-   "domains": [
-    "openrouter.ai"
-   ]
-  },
-  {
-   "name": "Keycard",
-   "domains": [
-    "keycard.ai"
-   ]
-  },
-  {
-   "name": "Krea",
-   "domains": [
-    "krea.ai"
-   ]
-  },
-  {
-   "name": "Monid",
-   "domains": [
-    "monid.ai"
-   ]
-  },
-  {
-   "name": "Meticulous",
-   "domains": [
-    "meticulous.ai"
-   ]
-  },
-  {
-   "name": "Spade",
-   "domains": [
-    "spade.com"
-   ]
-  },
-  {
-   "name": "Braintrust",
-   "domains": [
-    "braintrustdata.com"
-   ]
-  },
-  {
-   "name": "Exa",
-   "domains": [
-    "exa.ai"
-   ]
-  },
-  {
-   "name": "Embat",
-   "domains": [
-    "embat.io"
-   ]
-  },
-  {
-   "name": "Henry",
-   "domains": [
-    "henry.ai"
-   ]
-  },
-  {
-   "name": "Writer",
-   "domains": [
-    "writer.com"
-   ]
-  },
-  {
-   "name": "Blacksmith",
-   "domains": [
-    "blacksmith.sh"
-   ]
-  },
-  {
-   "name": "Listen Labs",
-   "domains": [
-    "trylistenlabs.com"
-   ]
-  },
-  {
-   "name": "Protege",
-   "domains": [
-    "withprotege.ai"
-   ]
-  },
-  {
-   "name": "Factory",
-   "domains": [
-    "factory.ai"
-   ]
-  },
-  {
-   "name": "Tennr",
-   "domains": [
-    "tennr.com"
-   ]
-  },
-  {
-   "name": "Town",
-   "domains": [
-    "corp.town.com",
-    "town.com"
-   ]
-  },
-  {
-   "name": "Roadway",
-   "domains": [
-    "roadwayai.com"
-   ]
-  },
-  {
-   "name": "Copia",
-   "domains": [
-    "copia.io"
-   ]
-  },
-  {
-   "name": "Sequen",
-   "domains": [
-    "sequen.ai"
-   ]
-  },
-  {
-   "name": "Edra",
-   "domains": [
-    "edra.ai"
-   ]
-  },
-  {
-   "name": "Zipline",
-   "domains": [
-    "flyzipline.com"
-   ]
-  },
-  {
-   "name": "Viam",
-   "domains": [
-    "viam.com"
-   ]
-  },
-  {
-   "name": "Composio",
-   "domains": [
-    "composio.dev"
-   ]
-  },
-  {
-   "name": "Ascertain",
-   "domains": [
-    "ascertain.com"
-   ]
-  },
-  {
-   "name": "Clarium",
-   "domains": [
-    "clariumhealth.com"
-   ]
-  },
-  {
-   "name": "Trunk",
-   "domains": [
-    "trunk.io"
-   ]
-  },
-  {
-   "name": "Heron",
-   "domains": [
-    "herondata.io"
-   ]
-  },
-  {
-   "name": "Gumloop",
-   "domains": [
-    "gumloop.com"
-   ]
-  },
-  {
-   "name": "Anterior",
-   "domains": [
-    "anterior.com"
-   ]
-  },
-  {
-   "name": "Baselane",
-   "domains": [
-    "baselane.com"
-   ]
-  },
-  {
-   "name": "Surge AI",
-   "domains": [
-    "surgehq.ai"
-   ]
-  },
-  {
-   "name": "Hebbia",
-   "domains": [
-    "hebbia.ai"
-   ]
-  },
-  {
-   "name": "Superblocks",
-   "domains": [
-    "superblocks.com"
-   ]
-  },
-  {
-   "name": "AgentMail",
-   "domains": [
-    "agentmail.to"
-   ]
-  },
-  {
-   "name": "Tractian",
-   "domains": [
-    "tractian.com"
-   ]
-  },
-  {
-   "name": "HappyRobot",
-   "domains": [
-    "happyrobot.ai"
-   ]
-  },
-  {
-   "name": "raindrop",
-   "domains": [
-    "raindrop.ai"
-   ]
-  },
-  {
-   "name": "Emergent",
-   "domains": [
-    "emergent.sh"
-   ]
-  },
-  {
-   "name": "TRM Labs",
-   "domains": [
-    "trmlabs.com"
-   ]
-  },
-  {
-   "name": "turbopuffer",
-   "domains": [
-    "turbopuffer.com"
-   ]
-  },
-  {
-   "name": "Hubble Network",
-   "domains": [
-    "hubble.com"
-   ]
-  },
-  {
-   "name": "Replit",
-   "domains": [
-    "replit.com"
-   ]
-  },
-  {
-   "name": "mecka",
-   "domains": [
-    "mecka.ai"
-   ]
-  },
-  {
-   "name": "LlamaIndex",
-   "domains": [
-    "llamaindex.ai"
-   ]
-  },
-  {
-   "name": "mastra",
-   "domains": [
-    "mastra.ai"
-   ]
-  },
-  {
-   "name": "Avoca",
-   "domains": [
-    "avoca.ai"
-   ]
-  },
-  {
-   "name": "micro1",
-   "domains": [
-    "micro1.ai"
-   ]
-  },
-  {
-   "name": "Alpaca",
-   "domains": [
-    "alpaca.markets"
-   ]
-  },
-  {
-   "name": "Judgment Labs",
-   "domains": [
-    "judgmentlabs.ai"
-   ]
-  },
-  {
-   "name": "Goodfire",
-   "domains": [
-    "goodfire.ai"
-   ]
-  },
-  {
-   "name": "Inngest",
-   "domains": [
-    "inngest.com"
-   ]
-  },
-  {
-   "name": "n8n",
-   "domains": [
-    "n8n.io"
-   ]
-  },
-  {
-   "name": "Slash",
-   "domains": [
-    "slash.com"
-   ]
-  },
-  {
-   "name": "TinyFish",
-   "domains": [
-    "tinyfish.ai"
-   ]
-  },
-  {
-   "name": "Keenable",
-   "domains": [
-    "keenable.ai"
-   ]
-  },
-  {
-   "name": "Angle Health",
-   "domains": [
-    "angle.health"
-   ]
-  },
-  {
-   "name": "Arcade",
-   "domains": [
-    "arcade.dev"
-   ]
-  },
-  {
-   "name": "Corgi",
-   "domains": [
-    "corgi.insure"
-   ]
-  },
-  {
-   "name": "Inception",
-   "domains": [
-    "inceptionlabs.ai"
-   ]
-  },
-  {
-   "name": "fleet",
-   "domains": [
-    "fleetai.com"
-   ]
-  },
-  {
-   "name": "Databricks",
-   "domains": [
-    "databricks.com"
-   ]
-  },
-  {
-   "name": "Lovable",
-   "domains": [
-    "lovable.dev"
-   ]
-  },
-  {
-   "name": "Nscale",
-   "domains": [
-    "nscale.com"
-   ]
-  },
-  {
-   "name": "Atoms",
-   "domains": [
-    "atoms.co"
-   ]
-  },
-  {
-   "name": "Abnormal AI",
-   "domains": [
-    "abnormal.ai"
-   ]
-  },
-  {
-   "name": "Higgsfield",
-   "domains": [
-    "higgsfield.ai"
-   ]
-  },
-  {
-   "name": "Black Forest Labs",
-   "domains": [
-    "bfl.ai"
-   ]
-  },
-  {
-   "name": "EvenUp",
-   "domains": [
-    "evenuplaw.com"
+    "mongodb.com"
    ]
   },
   {
@@ -1149,6 +1161,30 @@
    ]
   },
   {
+   "name": "Daytona",
+   "domains": [
+    "daytona.io"
+   ]
+  },
+  {
+   "name": "Deepline",
+   "domains": [
+    "deepline.com"
+   ]
+  },
+  {
+   "name": "Casca",
+   "domains": [
+    "cascading.ai"
+   ]
+  },
+  {
+   "name": "Terragrit",
+   "domains": [
+    "terragrit.com"
+   ]
+  },
+  {
    "name": "Waymo",
    "domains": [
     "waymo.com"
@@ -1236,6 +1272,36 @@
    "name": "Mind Robotics",
    "domains": [
     "mindrobotics.com"
+   ]
+  },
+  {
+   "name": "OneGTM",
+   "domains": [
+    "onegtm.ai"
+   ]
+  },
+  {
+   "name": "Roger Healthcare",
+   "domains": [
+    "rogerhealthcare.com"
+   ]
+  },
+  {
+   "name": "Peak Energy",
+   "domains": [
+    "peakenergy.com"
+   ]
+  },
+  {
+   "name": "General Medicine",
+   "domains": [
+    "generalmedicine.co"
+   ]
+  },
+  {
+   "name": "Vals AI",
+   "domains": [
+    "vals.ai"
    ]
   }
  ]

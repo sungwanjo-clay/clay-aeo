@@ -18,7 +18,7 @@ import {
   type CompanyRow, type Counts, type CutFilter, type PortfolioData, type PortfolioMeta, type StatusFilter, SOURCE_LABEL,
   portfolioInsight,
 } from '@/lib/plg/portfolio/data'
-import { LIST_IDS, LIST_LABEL, LISTS, countsOf, listRows, lookupDomains, type ListId } from '@/lib/plg/portfolio/lists'
+import { LIST_IDS, LIST_LABEL, LIST_TAB, LISTS as BUNDLED_LISTS, countsOf, listRows, lookupDomains, type ListId, type Lists } from '@/lib/plg/portfolio/lists'
 import CompanyDetail, { type QueryFn } from './CompanyDetail'
 
 const th = 'px-3 py-3 text-[12px] font-medium uppercase whitespace-nowrap'
@@ -279,7 +279,10 @@ const TIER_MATCH: Record<TierFilter, (t: string | null | undefined) => boolean> 
 
 const LIST_KEY = 'plg.portfolio.list'
 
-export default function PortfolioView({ data, onExport, query }: { data: PortfolioData | null | undefined; onExport?: (filename: string, csv: string) => Promise<void>; query?: QueryFn }) {
+export default function PortfolioView({ data, onExport, query, lists }: { data: PortfolioData | null | undefined; onExport?: (filename: string, csv: string) => Promise<void>; query?: QueryFn
+  /** The account lists (db `portfolio/lists` when synced, else the copy built into the page). */
+  lists?: Lists }) {
+  const LISTS = lists ?? BUNDLED_LISTS
   // A named account list from the Q4 Startup SLG sheet narrows the numbers and companies to its members. Remembered per viewer.
   const [listId, setListIdRaw] = useState<ListId | null>(null)
   useEffect(() => { try { const v = localStorage.getItem(LIST_KEY); if (v && (LIST_IDS as string[]).includes(v)) setListIdRaw(v as ListId) } catch { /* storage blocked */ } }, [])
@@ -349,7 +352,7 @@ export default function PortfolioView({ data, onExport, query }: { data: Portfol
     return meta.firms.filter(f => (cut === 'all' || f.partnership_cut === cut) && !has.has(f.firm_id)).length
   }, [meta, latest, cut])
 
-  const named = useMemo(() => (data && listId ? listRows(listId, data.companies) : null), [data, listId])
+  const named = useMemo(() => (data && listId ? listRows(listId, data.companies, LISTS) : null), [data, listId, LISTS])
   const namedScoped = useMemo(() => (named ? filterCompanies(named.rows, { cut, firmId, status: 'All', q: '', asOf: latest, allRows: true }) : null), [named, cut, firmId, latest])
   const c = named ? countsOf(namedScoped!) : meta ? countsFor(meta, latest, cut, firmId) : null
   const p = named ? null : meta ? countsFor(meta, meta.previous, cut, firmId) : null
@@ -454,7 +457,7 @@ export default function PortfolioView({ data, onExport, query }: { data: Portfol
     <div className="flex flex-wrap gap-1.5" role="group" aria-label="Account list">
       {LIST_IDS.map(id => (
         <button key={id} type="button" aria-pressed={listId === id} onClick={() => setListId(listId === id ? null : id)}
-          title={`Only the ${LISTS[id].length} companies on the “${LIST_LABEL[id]}” tab of the Q4 Startup SLG sheet`}
+          title={`Only the ${LISTS[id].length} companies on the “${LIST_TAB[id].trim()}” tab of the Q4 Startup SLG sheet`}
           className="rounded-full px-3 py-1.5 text-[13px]"
           style={{ background: listId === id ? T.pos : '#fff', color: listId === id ? '#fff' : T.ink, border: `1px solid ${listId === id ? T.pos : T.border}` }}>
           {LIST_LABEL[id]}
@@ -666,7 +669,7 @@ export default function PortfolioView({ data, onExport, query }: { data: Portfol
                 </tr>
                 {isOpen && <tr style={{ borderBottom: `1px solid ${T.border}`, background: '#F4FAFB' }}>
                   <td colSpan={COMPANY_COLS.length} className="px-3 pb-4">
-                    <div className="sticky left-3" style={{ width: coW ? coW - 24 : '100%' }}><CompanyDetail domains={lookupDomains(r)} query={query} name={r.name} /></div>
+                    <div className="sticky left-3" style={{ width: coW ? coW - 24 : '100%' }}><CompanyDetail domains={lookupDomains(r, LISTS)} query={query} name={r.name} /></div>
                   </td>
                 </tr>}
                 </Fragment>

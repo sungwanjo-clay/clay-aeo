@@ -21,6 +21,7 @@ import StartupView from '@/components/plg/startup/StartupView'
 import PortfolioView from '@/components/plg/portfolio/PortfolioView'
 import type { CompanyRow, PortfolioData, PortfolioMeta, SourcesDoc } from '@/lib/plg/portfolio/data'
 import { expandSources } from '@/lib/plg/portfolio/data'
+import { listsFromDoc, type Lists } from '@/lib/plg/portfolio/lists'
 import { checkAeo, type AeoData, type AeoMeta } from '@/lib/plg/aeo/data'
 import { sampleAeo } from '@/lib/plg/aeo/sample'
 import AeoView from '@/components/plg/aeo/AeoView'
@@ -199,6 +200,7 @@ function App() {
   const [thumbs, setThumbs] = useState<Record<string, Record<string, string>>>({})
   // Portfolio tab: synced from the Supabase reporting views into db `portfolio/*` (undefined = loading, null = not synced).
   const [portfolio, setPortfolio] = useState<PortfolioData | null | undefined>(undefined)
+  const [portfolioLists, setPortfolioLists] = useState<Lists | null>(null)
   // AI visibility: synced from the AEO Supabase project into db `aeo/*` (scripts/sync-aeo.mjs); sample data until then.
   const [aeo, setAeo] = useState<AeoData | null | undefined>(undefined)
   const [downloads, setDownloads] = useState<any>(null)
@@ -238,6 +240,7 @@ function App() {
           urls: Object.fromEntries(urlParts.filter(([, v]) => v)), narr: Object.fromEntries(narrParts.filter(([, v]) => v)), urlInfo: info?.i ?? {} }
         setAeo(checkAeo(out) ? null : out)
       }).catch(() => setAeo(sampleAeo()))
+      d.doc('portfolio/lists').get().then((x: any) => setPortfolioLists(x?.exists ? listsFromDoc(x.data()) : null)).catch(() => setPortfolioLists(null))
       d.doc('portfolio/meta').get().then(async (snap: any) => {
         if (!snap?.exists) { setPortfolio(null); return }
         const raw = snap.data() as PortfolioMeta
@@ -723,7 +726,7 @@ function App() {
       tab={route.tab}
       aeo={route.tab === 'aeo' ? <AeoView data={aeo} db={db} /> : null}
       startup={startupPane}
-      portfolio={route.tab === 'portfolio' ? <PortfolioView data={portfolio} query={portfolioQuery}
+      portfolio={route.tab === 'portfolio' ? <PortfolioView data={portfolio} query={portfolioQuery} lists={portfolioLists ?? undefined}
         onExport={downloads ? async (filename, csv) => { await downloads.save({ filename, data: new Blob([csv], { type: 'text/csv' }) }) } : undefined} /> : null}
       onTab={t => go(t, route.channel)}
       socialSubtitle={route.channel === 'peter' ? 'Peter Kang’s YouTube channel (@peterfromclay)'

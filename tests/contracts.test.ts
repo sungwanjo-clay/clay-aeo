@@ -19,7 +19,7 @@ import { presetRange } from '@/lib/plg/range'
 import { DEFAULT_QUARTERS } from '@/lib/plg/config'
 import { buildCro, croPathsCsv, cut } from '@/lib/plg/cro/compute'
 import { detailSql, parseDetail } from '@/lib/plg/portfolio/detail'
-import { LISTS, countsOf, listRows, lookupDomains } from '@/lib/plg/portfolio/lists'
+import { LISTS, buildLists, countsOf, listRows, listsFromDoc, lookupDomains } from '@/lib/plg/portfolio/lists'
 import type { CompanyRow } from '@/lib/plg/portfolio/data'
 
 const { Parser } = createRequire(import.meta.url)('node-sql-parser') as typeof import('node-sql-parser')
@@ -94,6 +94,17 @@ check('[fiscal] Year to date on Dec 1, 2026 starts Feb 1, 2026', presetRange('yt
   check('[lists] a portfolio company matched by an alias domain is one row, not a placeholder', lr.inPortfolio === 1 && lr.rows.some(r => r.id === 'c1'))
   check('[lists] companies outside the portfolio become placeholder rows', lr.rows.filter(r => r.notCountedReason === 'not_in_portfolio').length === LISTS[sup].length - 1)
   check('[lists] lookupDomains adds the list alias', lookupDomains(base).includes('supabase.io'))
+  {
+    const ext = [['Company', 'Website'], ['Supabase', 'https://www.Supabase.io/'], ['No site', '-'], ...Array.from({ length: 60 }, (_, i) => [`Co ${i}`, `co${i}.com`])]
+    const top = [['Company'], ['Supabase'], ['Instinct (instinct.co)'], ['Mystery'], [], ['*note']]
+    const b = buildLists(top, ext, { top20: [], extended: [] })
+    check('[lists build] website cleaned, alias added, rows without a website skipped', b.lists.extended[0].domains.join() === 'supabase.io,supabase.com' && b.skipped.join() === 'No site')
+    check('[lists build] Top 20 resolves by explicit domain and by the extended tab; unknown names reported', b.lists.top20.map(e => e.domains[0]).join() === 'supabase.io,instinct.co' && b.unresolved.join() === 'Mystery')
+    check('[lists build] too few Top 20 rows is a problem', b.problems.some(p => p.includes('Top 20')))
+    const bad = buildLists(top, [['Name', 'Domain'], ...ext.slice(1)], LISTS)
+    check('[lists build] wrong header and mass removal refused', bad.problems.some(p => p.includes('header')) && bad.problems.some(p => p.includes('removed')))
+    check('[lists] db copy validated', listsFromDoc(LISTS) !== null && listsFromDoc({ top20: [{ name: 'x', domains: ['not a domain'] }], extended: LISTS.extended }) === null)
+  }
   const ct = countsOf(lr.rows)
   check('[lists] strip counts only counted list members', ct.portfolio === 1 && ct.paying_now === 1 && ct.paying_arr_usd === 1000)
   const d = parseDetail({ columns: ['k', 'ord', ...Array.from({ length: 13 }, (_, i) => `c${i + 1}`)], rows: [
