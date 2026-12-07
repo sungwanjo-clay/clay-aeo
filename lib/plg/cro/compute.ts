@@ -272,3 +272,26 @@ export function croInsight(c: CroCut): Insight {
   if (nf && nf.cur.newVisitors >= 500) anomalies.push([code('Not found (404)'), `: ${nf.cur.newVisitors.toLocaleString('en-US')} new visitors landed on a missing page this period. Broken inbound links are a direct conversion leak.`])
   return { headline: [], drivers, emerging, anomalies, goals: [] }
 }
+
+/**
+ * The Export CSV of Top entry pages: one line per page from croPathsExportSql, with the same rates as the table.
+ * Returns the CSV and whether Sigma's row limit cut the list (the query asks for one row more than it keeps).
+ */
+export function croPathsCsv(payload: unknown, max: number): { csv: string; rows: number; truncated: boolean } {
+  const t = payload as { columns: string[]; rows: unknown[][] }
+  if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows)) throw new Error('Unexpected Sigma response shape')
+  const ix = Object.fromEntries(t.columns.map((c, i) => [String(c).toLowerCase(), i]))
+  const s = (r: unknown[], c: string) => String(r[ix[c]] ?? '')
+  const n = (r: unknown[], c: string) => Number(r[ix[c]] ?? 0) || 0
+  const esc = (v: unknown) => { const x = v == null ? '' : String(v); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x }
+  const ratio = (a: number, b: number, dp = 4) => (b > 0 ? (a / b).toFixed(dp) : '')
+  const head = ['entry_page', 'page_type', 'path_key', 'new_visitors', 'new_visitors_prev', 'workspaces', 'workspaces_prev', 'new_customers', 'new_customers_prev',
+    'ws_per_visitor', 'ws_per_visitor_prev', 'tier1_3_workspaces', 'tier1_3_share', 'cta_clickers', 'cta_ctr', 'demo_clickers', 'self_serve_clickers']
+  const rows = t.rows.slice(0, max)
+  const lines = rows.map(r => {
+    const type = s(r, 'lpt'), p = s(r, 'p')
+    const a = n(r, 'a'), ap = n(r, 'a_prev'), ws = n(r, 'ws'), wp = n(r, 'ws_prev'), tt = n(r, 't'), x = n(r, 'x')
+    return [pathLabel(type, p), type, p, a, ap, ws, wp, n(r, 'cu'), n(r, 'cu_prev'), ratio(ws, a), ratio(wp, ap), tt, ratio(tt, ws), x, ratio(x, a), n(r, 'c'), n(r, 'z')].map(esc).join(',')
+  })
+  return { csv: [head.join(','), ...lines].join('\n') + '\n', rows: rows.length, truncated: t.rows.length > max }
+}

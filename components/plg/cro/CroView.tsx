@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { CRO } from '@/lib/plg/cro/sql'
+import { CRO, CRO_EXPORT_MAX, croPathsExportSql } from '@/lib/plg/cro/sql'
 import { PAGE_TYPES } from '@/lib/plg/cro/pageTypes'
-import { ZONE_LABEL, botShare, convRate, conv1d, croInsight, ctr, cut, demoShare, rate, tierShare, trend, trendStart, type CroCut, type CroData, type Seg, type SegRow } from '@/lib/plg/cro/compute'
+import { ZONE_LABEL, botShare, croPathsCsv, convRate, conv1d, croInsight, ctr, cut, demoShare, rate, tierShare, trend, trendStart, type CroCut, type CroData, type Seg, type SegRow } from '@/lib/plg/cro/compute'
 import { mondayOf, type ISODate } from '@/lib/plg/dates'
 import WhatMoved from '../WhatMoved'
 import SectionBar, { Chip, MultiSelect } from '../SectionBar'
@@ -36,7 +36,11 @@ function Tile({ label, value, tip, children, muted }: { label: string; value: st
 const ppLine = (c: number | null, p: number | null) => <><PP c={c} p={p} /> <span style={{ color: T.muted }}>vs period before ({fmtPct(p, 1)})</span></>
 
 /** Conversion deep dive: every table, chart and tile follows the page-type filter in the section's sticky bar. */
-export default function CroView({ v, loading, range = null, grain = 'week', trendError = null }: { v: CroData; loading?: boolean; range?: Ranges | null; grain?: Grain; trendError?: string | null }) {
+export default function CroView({ v, loading, range = null, grain = 'week', trendError = null, dataEnd = null, query, onExport }: {
+  v: CroData; loading?: boolean; range?: Ranges | null; grain?: Grain; trendError?: string | null
+  /** For the entry-page export: the data end, a live Sigma query, and a way to save a file. */
+  dataEnd?: ISODate | null; query?: (sql: string) => Promise<unknown>; onExport?: (filename: string, csv: string) => Promise<void>
+}) {
   const [types, setTypes] = useState<string[]>([])
   const [geo, setGeo] = useState<'device' | 'country'>('device')
   const toggle = (t: string) => setTypes(x => (x.includes(t) ? x.filter(y => y !== t) : [...x, t]))
@@ -98,11 +102,42 @@ export default function CroView({ v, loading, range = null, grain = 'week', tren
       </div>
 
       <SegTable key={types.length ? 'typed' : 'all'} title="Top entry pages" tierReady={tierReady}
-        sub={`The 40 entry pages with the most new visitors, plus each page type’s top 10 by new visitors and top ${CRO.topPathsByWorkspaces} by workspaces; every other page is summed in the last row, so the table adds up to ${types.length ? 'the selected page types' : 'the whole site'} · ${scope}.${types.length ? ' Sorted by workspaces.' : ''}`}
+        sub={`The 40 entry pages with the most new visitors, plus each page type’s top 10 by new visitors and top ${CRO.topPathsByWorkspaces} by workspaces; every other page is summed in the last row, so the table adds up to ${types.length ? 'the selected page types' : 'the whole site'} · ${scope}. Export all pages for the full list.${types.length ? ' Sorted by workspaces.' : ''}`}
         rows={c.paths} paths total={types.length && c.spread ? c.total : undefined} totalLabel={types.length ? (types.length === 1 ? `All ${types[0]} pages` : 'Selected page types') : undefined}
-        defaultSort={types.length ? 'ws' : 'visitors'} note={types.length ? spreadNote(c.spread) : null} />
+        defaultSort={types.length ? 'ws' : 'visitors'} note={types.length ? spreadNote(c.spread) : null}
+        switcher={<ExportPages types={types} range={range} dataEnd={dataEnd} query={query} onExport={onExport} />} />
 
       <CtaZones c={c} filtered={types.length > 0} scope={scope} />
+    </div>
+  )
+}
+
+/** Downloads every entry page for the selected page types (one live query, run only on click). */
+function ExportPages({ types, range, dataEnd, query, onExport }: { types: string[]; range: Ranges | null; dataEnd: ISODate | null
+  query?: (sql: string) => Promise<unknown>; onExport?: (filename: string, csv: string) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null)
+  const ready = !!(query && onExport && range && dataEnd)
+  const why = !query ? 'Needs a live Clay Sigma connection (this view is the saved copy)' : !onExport ? 'Downloads aren’t available in this view' : 'Waiting for the date range'
+  const run = async () => {
+    if (!ready || busy) return
+    setBusy(true); setMsg({ text: 'Querying every entry page… this can take up to a minute.' })
+    try {
+      const out = croPathsCsv(await query!(croPathsExportSql(range!.cur, range!.prev, types, dataEnd!)), CRO_EXPORT_MAX)
+      const slug = types.length ? types.map(t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).join('+') : 'all-pages'
+      await onExport!(`entry-pages-${slug}-${range!.cur[0]}_${range!.cur[1]}.csv`, out.csv)
+      setMsg({ text: `Downloaded ${fmtInt(out.rows)} pages${out.truncated ? ` — capped at Sigma’s row limit (sorted by workspaces, then new visitors); pick fewer page types for the rest` : ''}.` })
+    } catch (e) {
+      setMsg({ text: `Export failed: ${e instanceof Error ? e.message : 'cancelled or unavailable'}.`, bad: true })
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="flex flex-col items-end gap-1 max-w-[320px] shrink-0">
+      <button type="button" onClick={run} disabled={!ready || busy}
+        title={ready ? `Every ${types.length ? 'selected-type ' : ''}entry page with current and previous period numbers, not just the top rows` : why}
+        className="rounded-full px-4 py-2 text-[14px] font-medium whitespace-nowrap"
+        style={{ background: ready && !busy ? T.ink : '#EFEEEA', color: ready && !busy ? '#fff' : T.faint }}>{busy ? 'Exporting…' : 'Export all pages (CSV)'}</button>
+      {msg && <span className="text-[12px] text-right" style={{ color: msg.bad ? T.neg : T.muted }}>{msg.text}</span>}
     </div>
   )
 }
@@ -160,7 +195,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
   return (
     <Card className="p-5 sm:p-8 flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1"><H2>{title}</H2><p className="text-[15px]" style={{ color: T.muted }}>{sub}</p></div>
+        <div className="flex flex-col gap-1 flex-1 min-w-[280px]"><H2>{title}</H2><p className="text-[15px]" style={{ color: T.muted }}>{sub}</p></div>
         {switcher}
       </div>
       {note && <p className="text-[14px] rounded-xl px-4 py-3" style={{ background: T.tile, color: T.ink }}>{note}</p>}

@@ -11,13 +11,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { defaults } from '../scripts/cache/default-sql'
-import { croSql, croTrendSql } from '@/lib/plg/cro/sql'
+import { croPathsExportSql, croSql, croTrendSql } from '@/lib/plg/cro/sql'
 import { validate } from '@/lib/plg/contracts'
 import { addDays, type ISODate } from '@/lib/plg/dates'
 import { fiscalQuarter, fiscalYearStart } from '@/lib/plg/fiscal'
 import { presetRange } from '@/lib/plg/range'
 import { DEFAULT_QUARTERS } from '@/lib/plg/config'
-import { buildCro, cut } from '@/lib/plg/cro/compute'
+import { buildCro, croPathsCsv, cut } from '@/lib/plg/cro/compute'
 import { detailSql, parseDetail } from '@/lib/plg/portfolio/detail'
 import { LISTS, countsOf, listRows, lookupDomains } from '@/lib/plg/portfolio/lists'
 import type { CompanyRow } from '@/lib/plg/portfolio/data'
@@ -46,6 +46,8 @@ for (const [name, sql] of Object.entries(saved)) if (typeof sql === 'string' && 
 const r7: [ISODate, ISODate] = [addDays(end, -6), end], p7: [ISODate, ISODate] = [addDays(end, -13), addDays(end, -7)]
 parses('live cro (last 7 days)', croSql([r7, p7], end))
 parses('live crotrend (last 7 days vs previous)', croTrendSql(end, p7[0]))
+parses('live cro entry-page export (Dossier)', croPathsExportSql(r7, p7, ['Dossier'], end))
+parses('live cro entry-page export (all pages)', croPathsExportSql(r7, p7, [], end))
 
 // A packed trend payload (croTrendSql's shape) for the given days, every day with Homepage visitors and workspaces.
 const trend = (from: ISODate, to: ISODate) => {
@@ -124,6 +126,18 @@ check('[fiscal] Year to date on Dec 1, 2026 starts Feb 1, 2026', presetRange('yt
   check('[cro] listed pages + other pages = the type’s workspaces', c.paths.reduce((a, p) => a + p.cur.converted, 0) === c.total.cur.converted, `${c.paths.reduce((a, p) => a + p.cur.converted, 0)} vs ${c.total.cur.converted}`)
   check('[cro] spread: 12 workspaces over 12 pages, top page 1', c.spread?.workspaces === 12 && c.spread?.pagesWithWs === 12 && c.spread?.topPage === 1, JSON.stringify(c.spread))
   check('[cro] older copy without pathx: no other row, no spread', cut(buildCro({ columns: cols, rows: [r('all', 'cur', '', 1, 1, 1), r('path', 'cur', 'Blog|/blog/x', 1, 1, 1)] }, null, '2026-12-06' as ISODate), ['Blog']).spread === null)
+}
+
+{
+  let threw = false
+  try { croPathsExportSql(['2026-11-30', '2026-12-06'] as [ISODate, ISODate], ['2026-11-23', '2026-11-29'] as [ISODate, ISODate], ["x') OR 1=1 --"], '2026-12-06' as ISODate) } catch { threw = true }
+  check('[cro export] rejects an unknown page type', threw)
+  const cols = ['lpt', 'p', 'a', 'a_prev', 'ws', 'ws_prev', 'cu', 'cu_prev', 't', 't_prev', 'x', 'x_prev', 'c', 'c_prev', 'z', 'z_prev']
+  const row = (p: string) => ['Dossier', p, 10, 5, 2, 0, 1, 0, 1, 0, 4, 0, 1, 0, 3, 0]
+  const out = croPathsCsv({ columns: cols, rows: [row('/dossier/a'), row('/dossier/b,"c"'), row('/dossier/d')] }, 2)
+  const lines = out.csv.trim().split('\n')
+  check('[cro export] keeps max rows and flags truncation', out.rows === 2 && out.truncated && lines.length === 3)
+  check('[cro export] rates and quoting', lines[1].includes(',0.2000,') && lines[2].includes('"/dossier/b,""c"""'))
 }
 
 console.log(`${checks - fails} of ${checks} checks passed`)

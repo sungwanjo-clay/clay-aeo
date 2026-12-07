@@ -40,8 +40,8 @@
  *                the last 26 weeks to the data end.
  */
 import { addDays, type ISODate } from '../dates'
-import { rangeTable } from '../offline'
-import { hostSql, pageTypeSql } from './pageTypes'
+import { rangeLabel, rangeTable } from '../offline'
+import { PAGE_TYPES, hostSql, pageTypeSql } from './pageTypes'
 
 export const CRO_TABLES = {
   crawler: '08b06a57-54a4-42dc-aa3c-d6222a15b09a',   // DBT.PROD.MARKETING_IP_CRAWLER_CLASSIFICATION
@@ -202,6 +202,30 @@ SELECT 'lcp', "b", "g" || '#' || STRING_AGG("lpt" || '~' || CAST("n" AS string) 
          || '~' || CAST("c" AS string) || '~' || CAST("y" AS string) || '~' || CAST("z" AS string) || '~' || CAST("cu" AS string) || '~' || CAST("t" AS string), '|'),
        0, 0, 0, 0, 0, 0, 0, 0, 0
 FROM gt GROUP BY "b", "g"`
+}
+
+/** Most rows the entry-page export returns (Sigma's limit is 10,000; the export says when it hit this). */
+export const CRO_EXPORT_MAX = 9999
+
+/**
+ * Every entry page for the selected page types (all types when empty), one row per page with the current and
+ * comparison period side by side: the same numbers as the Top entry pages table, without the top-N cut. Run on
+ * demand by the Export CSV button, not by the dashboard.
+ */
+export function croPathsExportSql(cur: readonly [ISODate, ISODate], prev: readonly [ISODate, ISODate], types: readonly string[], dataEnd: ISODate): string {
+  for (const x of types) if (!(PAGE_TYPES as readonly string[]).includes(x)) throw new Error(`unknown page type ${x}`)
+  const from = [cur[0], prev[0]].sort()[0]
+  const lc = rangeLabel(cur), lp = rangeLabel(prev)
+  const where = types.length ? `WHERE "lpt" IN (${types.map(x => `'${x.replace(/'/g, "''")}'`).join(', ')})` : ''
+  const pv = (col: string, as: string) => `SUM(CASE WHEN "b" = '${lc}' THEN "${col}" ELSE 0 END) AS "${as}", SUM(CASE WHEN "b" = '${lp}' THEN "${col}" ELSE 0 END) AS "${as}_prev"`
+  return `WITH rng AS (${rangeTable([cur, prev])}),
+${sessionCtes(from, dataEnd)},
+sf AS (SELECT rng."lbl" AS "b", sx.* FROM sx JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"),
+${unified},
+pg AS (SELECT "lpt", "p", ${pv('a', 'a')}, ${pv('ws', 'ws')}, ${pv('cu', 'cu')}, ${pv('t', 't')}, ${pv('x', 'x')}, ${pv('c', 'c')}, ${pv('z', 'z')}
+       FROM u ${where} GROUP BY "lpt", "p")
+SELECT * FROM pg WHERE "a" + "ws" + "cu" + "a_prev" + "ws_prev" + "cu_prev" > 0
+ORDER BY "ws" DESC, "a" DESC, "p" LIMIT ${CRO_EXPORT_MAX + 1}`
 }
 
 /**

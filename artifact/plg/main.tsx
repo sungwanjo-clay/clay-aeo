@@ -696,7 +696,9 @@ function App() {
     : secProblem.cro && !croView ? <p className="text-[15px]" style={{ color: T.neg }}>{problemCopy(secProblem.cro).title}: {problemCopy(secProblem.cro).body}</p>
     : !croView ? <p className="text-[15px]" style={{ color: T.muted }}>{offline ? 'No saved copy of this section yet. It needs a Clay Sigma connection.' : 'Querying Sigma for landing-page conversion… this one scans site sessions and can take up to a minute.'}</p>
     : 'error' in croView ? <p className="text-[15px]" style={{ color: T.neg }}>{croView.error}</p>
-    : <CroView v={croView.v!} loading={croView.stale} range={socialRanges} grain={plan?.params.grain ?? 'week'} trendError={croView.trendError ?? null} />
+    : <CroView v={croView.v!} loading={croView.stale} range={socialRanges} grain={plan?.params.grain ?? 'week'} trendError={croView.trendError ?? null}
+        dataEnd={effEnd ?? null} query={portfolioQuery}
+        onExport={downloads ? async (filename, csv) => { await downloads.save({ filename, data: new Blob([csv], { type: 'text/csv' }) }) } : undefined} />
   const tier4Pane = route.tab !== 'workspaces' ? null
     : secProblem.tier4 && !tier4View ? <p className="text-[15px]" style={{ color: T.neg }}>{problemCopy(secProblem.tier4).title}: {problemCopy(secProblem.tier4).body}</p>
     : !tier4View ? <p className="text-[15px]" style={{ color: T.muted }}>{offline ? 'No saved copy of this section yet. It needs a Clay Sigma connection.' : 'Querying Sigma for Tier 4 hand-raisers… first load takes 10–30 seconds.'}</p>
