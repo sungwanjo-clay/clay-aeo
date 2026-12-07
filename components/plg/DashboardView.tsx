@@ -21,8 +21,8 @@ export type DashboardTab = 'workspaces' | 'social' | 'startup' | 'portfolio' | '
 const TABS = [
   { id: 'workspaces', label: 'Workspaces' },
   { id: 'social', label: 'Media properties' },
-  { id: 'startup', label: 'Startup program' },
   { id: 'insights', label: 'Content insights' },
+  { id: 'startup', label: 'Startup program' },
   { id: 'aeo', label: 'AI visibility' },
 ] as const
 /** Workspaces tab sections, for the sticky bar's jump links. */
