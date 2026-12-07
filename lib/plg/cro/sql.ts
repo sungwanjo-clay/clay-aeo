@@ -25,8 +25,11 @@
  *   lz    d = page type|zone          n clicks, a clickers (motion split only in cta)
  *   cta   d = zone|motion             n clicks, a clickers, all page types
  *   path  d = page type|path          like all: per range, the 40 entry paths with the most new visitors plus each page
- *                                     type's top 10 (any path with a new visitor), so a page-type filter shows its own pages; paths on
+ *                                     type's top 10 by new visitors and top 5 by workspaces, so a page-type filter shows its own
+ *                                     pages, including converting pages with little traffic; paths on
  *                                     sites other than clay.com are prefixed with the site (signup:/, university:/…)
+ *   pathx d = page type               the type's other pages (not in path) summed, so the pages add up to the type:
+ *                                     n = how many other pages, y = how many of them have a workspace, other columns as path
  *   lcp   d = country#packed          one row per range × country (the top CRO.topCountries by new visitors +
  *                                     workspaces, the rest "Other"): every page type packed "type~n~a~p~x~c~y~z~q~t"
  *                                     joined by "|". Country is the IP country (MARKETING_IP_CRAWLER_CLASSIFICATION) of
@@ -56,6 +59,8 @@ export const CRO = {
    *  under Sigma's 10,000-row limit. */
   topPaths: 40,
   topPathsPerType: 10,
+  /** Plus each page type's top pages by workspaces, so a type's converting pages show even when they get little traffic. */
+  topPathsByWorkspaces: 5,
   /** Countries kept per date range in the by-country table (by new visitors + workspaces); the rest are "Other". */
   topCountries: 12,
   /** Days in the live daily trend when no range is given (to the data end). */
@@ -164,8 +169,10 @@ ${sessionCtes(from, dataEnd)},
 sf AS (SELECT rng."lbl" AS "b", sx.* FROM sx JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"),
 ${unified},
 pa AS (SELECT "b", "lpt", "p", SUM("n") AS "n", SUM("a") AS "a", SUM("ws") AS "pp", SUM("x") AS "x", SUM("c") AS "c", SUM("y") AS "y", SUM("z") AS "z", SUM("cu") AS "q", SUM("t") AS "t" FROM u GROUP BY "b", "lpt", "p"),
-pth AS (SELECT pa.*, ROW_NUMBER() OVER (PARTITION BY "b" ORDER BY "a" DESC, "p") AS "rk",
-            ROW_NUMBER() OVER (PARTITION BY "b", "lpt" ORDER BY "a" DESC, "p") AS "rkt" FROM pa WHERE "a" >= 1),
+pr AS (SELECT pa.*, ROW_NUMBER() OVER (PARTITION BY "b" ORDER BY "a" DESC, "p") AS "rk",
+            ROW_NUMBER() OVER (PARTITION BY "b", "lpt" ORDER BY "a" DESC, "p") AS "rkt",
+            ROW_NUMBER() OVER (PARTITION BY "b", "lpt" ORDER BY "pp" DESC, "a" DESC, "p") AS "rkw" FROM pa WHERE "a" >= 1 OR "pp" >= 1),
+pth AS (SELECT pr.*, CASE WHEN ("a" >= 1 AND ("rk" <= ${CRO.topPaths} OR "rkt" <= ${CRO.topPathsPerType})) OR ("pp" >= 1 AND "rkw" <= ${CRO.topPathsByWorkspaces}) THEN 1 ELSE 0 END AS "keep" FROM pr),
 g0 AS (SELECT "b", "geo", SUM("a") + SUM("ws") AS "s" FROM u GROUP BY "b", "geo"),
 gr AS (SELECT g0.*, ROW_NUMBER() OVER (PARTITION BY "b" ORDER BY "s" DESC, "geo") AS "rk" FROM g0),
 gt AS (SELECT u."b", CASE WHEN gr."rk" <= ${CRO.topCountries} THEN u."geo" ELSE 'Other' END AS "g", u."lpt",
@@ -179,7 +186,9 @@ SELECT 'lx', "b", "lpt" || '|' || "ch", ${M} FROM u GROUP BY "b", "lpt", "ch"
 UNION ALL
 SELECT 'ld', "b", "lpt" || '|' || "dev", ${M} FROM u GROUP BY "b", "lpt", "dev"
 UNION ALL
-SELECT 'path', "b", "lpt" || '|' || "p", "n", "a", "pp", "x", "c", "y", "z", "q", "t" FROM pth WHERE "rk" <= ${CRO.topPaths} OR "rkt" <= ${CRO.topPathsPerType}
+SELECT 'path', "b", "lpt" || '|' || "p", "n", "a", "pp", "x", "c", "y", "z", "q", "t" FROM pth WHERE "keep" = 1
+UNION ALL
+SELECT 'pathx', "b", "lpt", COUNT(*), SUM("a"), SUM("pp"), SUM("x"), SUM("c"), SUM(CASE WHEN "pp" >= 1 THEN 1 ELSE 0 END), SUM("z"), SUM("q"), SUM("t") FROM pth WHERE "keep" = 0 GROUP BY "b", "lpt"
 UNION ALL
 SELECT 'lz', rng."lbl", sx."lpt" || '|' || neclk."zone", COUNT(DISTINCT neclk."kid"), COUNT(DISTINCT neclk."sid"), 0, 0, 0, 0, 0, 0, 0
 FROM neclk JOIN sx ON sx."sid" = neclk."sid" JOIN rng ON sx."day" BETWEEN rng."rs" AND rng."re"

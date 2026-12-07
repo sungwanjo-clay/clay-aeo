@@ -97,7 +97,10 @@ export default function CroView({ v, loading, range = null, grain = 'week', tren
           switcher={<Segmented ariaLabel="Breakdown" value={geo} onChange={setGeo} options={[{ id: 'device', label: 'Device' }, { id: 'country', label: 'Country' }]} />} />
       </div>
 
-      <SegTable title="Top entry pages" sub={`The 40 entry pages with the most new visitors in each period, plus each page type’s top 10 · ${scope}. Use it to find pages that bring traffic but don’t convert; sort by Tier 1–3 share for the pages that convert high-quality signups.`} rows={c.paths} paths tierReady={tierReady} />
+      <SegTable key={types.length ? 'typed' : 'all'} title="Top entry pages" tierReady={tierReady}
+        sub={`The 40 entry pages with the most new visitors, plus each page type’s top 10 by new visitors and top ${CRO.topPathsByWorkspaces} by workspaces; every other page is summed in the last row, so the table adds up to ${types.length ? 'the selected page types' : 'the whole site'} · ${scope}.${types.length ? ' Sorted by workspaces.' : ''}`}
+        rows={c.paths} paths total={types.length && c.spread ? c.total : undefined} totalLabel={types.length ? (types.length === 1 ? `All ${types[0]} pages` : 'Selected page types') : undefined}
+        defaultSort={types.length ? 'ws' : 'visitors'} note={types.length ? spreadNote(c.spread) : null} />
 
       <CtaZones c={c} filtered={types.length > 0} scope={scope} />
     </div>
@@ -111,8 +114,9 @@ function Chg({ c, p }: { c: number; p: number }) {
   const r = chgOf(c, p)
   return r == null ? <span style={{ color: T.faint }}>–</span> : <span style={{ ...mono, color: deltaColor(r) }}>{fmtPctSigned(r, 0)}</span>
 }
-function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, tierReady = true, switcher, labelHead, emptyText }: {
+function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, tierReady = true, switcher, labelHead, emptyText, totalLabel, defaultSort = 'visitors', note }: {
   title: string; sub: string; rows: SegRow[]; total?: { cur: Seg; prev: Seg }; compact?: boolean; paths?: boolean; selected?: string[]; onPick?: (id: string) => void
+  totalLabel?: string; defaultSort?: SortKey; note?: React.ReactNode
   /** Tier 1–3 counts are in this copy (older saved copies predate them). */
   tierReady?: boolean
   /** Rendered beside the title (e.g. a Device | Country switch). */
@@ -121,7 +125,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
   labelHead?: string
   emptyText?: string
 }) {
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'visitors', dir: -1 })
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: defaultSort, dir: defaultSort === 'label' ? 1 : -1 })
   const [all, setAll] = useState(false)
   const totalVisitors = total?.cur.newVisitors ?? rows.reduce((a, r) => a + r.cur.newVisitors, 0)
   const val = (r: SegRow): number | string | null => {
@@ -141,8 +145,10 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
     }
   }
   // Rows with nothing to compare sort last in either direction.
-  const sorted = [...rows].sort((a, b) => { const x = val(a), y = val(b); return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * sort.dir })
-  const shown = paths && !all ? sorted.slice(0, 25) : sorted
+  const sorted = [...rows].sort((a, b) => { if (a.rest !== b.rest) return a.rest ? 1 : -1; const x = val(a), y = val(b); return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * sort.dir })
+  // The "other pages" row stays visible when the list is cut to 25.
+  const restRow = sorted.find(r => r.rest)
+  const shown = paths && !all ? [...sorted.filter(r => !r.rest).slice(0, 25), ...(restRow ? [restRow] : [])] : sorted
   const S = (k: SortKey, label: string, right = true, tip?: string) => {
     const on = sort.key === k
     return <th key={k} title={tip} className={`${th} ${right ? 'text-right' : 'text-left'} sticky top-0 z-10`} style={{ background: '#fff' }}>
@@ -157,6 +163,7 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
         <div className="flex flex-col gap-1"><H2>{title}</H2><p className="text-[15px]" style={{ color: T.muted }}>{sub}</p></div>
         {switcher}
       </div>
+      {note && <p className="text-[14px] rounded-xl px-4 py-3" style={{ background: T.tile, color: T.ink }}>{note}</p>}
       {!rows.length ? <p className="text-[15px]" style={{ color: T.muted }}>{emptyText ?? 'No new visitors for this selection.'}</p> :
       <div className={`overflow-auto rounded-xl ${paths ? 'max-h-[620px]' : ''}`} style={{ border: `1px solid ${T.border}` }}>
         <table className={`w-full ${compact ? 'min-w-[980px]' : 'min-w-[1180px]'} text-[14px]`} style={{ color: T.ink }}>
@@ -182,8 +189,8 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
               return (
                 <tr key={r.id} onClick={onPick ? () => onPick(r.id) : undefined} aria-selected={onPick ? on : undefined}
                   className={onPick ? 'cursor-pointer hover:bg-[#FAF9F6]' : undefined}
-                  style={{ borderBottom: `1px solid ${T.border}`, background: on ? '#E8F6F8' : undefined }}>
-                  <td className="px-3 py-2.5">{paths ? <span style={mono}>{r.label}</span> : <>{onPick && <span aria-hidden style={{ color: on ? T.ink : T.faint }}>{on ? '● ' : '○ '}</span>}{r.label}</>}</td>
+                  style={{ borderBottom: `1px solid ${T.border}`, background: on ? '#E8F6F8' : r.rest ? '#FAF9F6' : undefined }}>
+                  <td className="px-3 py-2.5">{paths ? (r.rest ? <span style={{ color: T.muted, fontStyle: 'italic' }}>{r.label}</span> : <span style={mono}>{r.label}</span>) : <>{onPick && <span aria-hidden style={{ color: on ? T.ink : T.faint }}>{on ? '● ' : '○ '}</span>}{r.label}</>}</td>
                   {paths && <td className="px-3 py-2.5 text-[13px]" style={{ color: T.muted }}>{r.type}</td>}
                   <td className={num} style={cell}>{fmtInt(r.cur.newVisitors)}</td>
                   <td className={num}><Chg c={r.cur.newVisitors} p={r.prev.newVisitors} /></td>
@@ -202,7 +209,8 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
             })}
             {total && (
               <tr style={{ background: '#F7F6F2', fontWeight: 600 }}>
-                <td className="px-3 py-2.5">All page types</td>
+                <td className="px-3 py-2.5">{totalLabel ?? 'All page types'}</td>
+                {paths && <td className="px-3 py-2.5" />}
                 <td className={num} style={cell}>{fmtInt(total.cur.newVisitors)}</td>
                 <td className={num}><Chg c={total.cur.newVisitors} p={total.prev.newVisitors} /></td>
                 <td className={num} style={cell}>100%</td>
@@ -214,19 +222,28 @@ function SegTable({ title, sub, rows, total, compact, paths, selected, onPick, t
                 <td className={num}><PP c={convRate(total.cur)} p={convRate(total.prev)} /></td>
                 <td className={num} style={cell}>{tierReady ? fmtPct(tierShare(total.cur), 0) : '–'}</td>
                 <td className={num} style={cell}>{fmtPct(ctr(total.cur), 1)}</td>
-                <td className={num} style={cell}>{fmtPct(demoShare(total.cur), 0)}</td>
+                {!compact && <td className={num} style={cell}>{fmtPct(demoShare(total.cur), 0)}</td>}
               </tr>
             )}
           </tbody>
         </table>
       </div>}
-      {paths && sorted.length > 25 && (
+      {paths && sorted.filter(r => !r.rest).length > 25 && (
         <button type="button" onClick={() => setAll(a => !a)} className="self-start rounded-full px-4 py-1.5 text-[14px]" style={{ border: `1px solid ${T.border}`, background: '#fff', color: T.ink }}>
-          {all ? 'Show top 25' : `Show all ${sorted.length}`}
+          {all ? 'Show top 25' : `Show all ${sorted.filter(r => !r.rest).length}`}
         </button>
       )}
     </Card>
   )
+}
+
+/** One line on how concentrated the selection's workspaces are: a few pages, or a long tail. */
+function spreadNote(s: CroCut['spread']): React.ReactNode {
+  if (!s || !s.workspaces) return null
+  const share = s.topPage / s.workspaces
+  if (s.pagesWithWs >= 10 && share < 0.1)
+    return <><b>Long tail:</b> {fmtInt(s.workspaces)} workspaces came from {fmtInt(s.pagesWithWs)} different pages, and no page brought more than {fmtInt(s.topPage)}. No single page drives it; judge the page type as a whole.</>
+  return <><b>{fmtInt(s.workspaces)} workspaces</b> from {fmtInt(s.pagesWithWs)} {s.pagesWithWs === 1 ? 'page' : 'pages'}; the top page brought {fmtInt(s.topPage)} ({fmtPct(share, 0)}).</>
 }
 
 function CtaZones({ c, filtered, scope }: { c: CroCut; filtered: boolean; scope: string }) {

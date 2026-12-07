@@ -17,6 +17,7 @@ import { addDays, type ISODate } from '@/lib/plg/dates'
 import { fiscalQuarter, fiscalYearStart } from '@/lib/plg/fiscal'
 import { presetRange } from '@/lib/plg/range'
 import { DEFAULT_QUARTERS } from '@/lib/plg/config'
+import { buildCro, cut } from '@/lib/plg/cro/compute'
 import { detailSql, parseDetail } from '@/lib/plg/portfolio/detail'
 import { LISTS, countsOf, listRows, lookupDomains } from '@/lib/plg/portfolio/lists'
 import type { CompanyRow } from '@/lib/plg/portfolio/data'
@@ -105,6 +106,24 @@ check('[fiscal] Year to date on Dec 1, 2026 starts Feb 1, 2026', presetRange('yt
   check('[detail] "not applicable" and "unknown" read as blank', d.touches.find(t => t.type === 'Webinar Form Fill')?.offer === null && d.touches.find(t => t.type === 'Webinar Form Fill')?.qualification === null)
   check('[detail] touches newest first, meeting date kept', d.touches[0]?.type === 'Demo Form Fill' && d.touches[0]?.meetingAt === '2026-12-03')
   check('[detail] use cases sorted by days adopted', d.useCases[0]?.label === 'CRM enrichment' && d.coverage?.workspaces === 1)
+}
+
+// 5. Conversion entry pages: the listed pages plus the "other pages" row add up to the page type.
+{
+  const cols = ['k', 'b', 'd', 'n', 'a', 'p', 'x', 'c', 'y', 'z', 'q', 't']
+  const r = (k: string, b: string, d: string, n: number, a: number, p: number, y = 0) => [k, b, d, n, a, p, 0, 0, y, 0, 0, 0]
+  const v = buildCro({ columns: cols, rows: [
+    r('all', 'cur', '', 300, 250, 20), r('all', 'prev', '', 300, 250, 20),
+    r('lx', 'cur', 'Dossier|Organic Search', 200, 180, 12), r('lx', 'cur', 'Blog|Organic Search', 100, 70, 8),
+    r('path', 'cur', 'Dossier|/dossier/a', 30, 30, 1), r('path', 'cur', 'Dossier|/dossier/b', 0, 0, 1),
+    r('pathx', 'cur', 'Dossier', 400, 150, 10, 10), r('path', 'cur', 'Blog|/blog/x', 70, 70, 8),
+  ] }, null, '2026-12-06' as ISODate)
+  const c = cut(v, ['Dossier'])
+  const rest = c.paths.find(p => p.rest)
+  check('[cro] other-pages row present for a page type', !!rest && /Other Dossier pages \(400 pages, 10 with a workspace\)/.test(rest.label), rest?.label)
+  check('[cro] listed pages + other pages = the type’s workspaces', c.paths.reduce((a, p) => a + p.cur.converted, 0) === c.total.cur.converted, `${c.paths.reduce((a, p) => a + p.cur.converted, 0)} vs ${c.total.cur.converted}`)
+  check('[cro] spread: 12 workspaces over 12 pages, top page 1', c.spread?.workspaces === 12 && c.spread?.pagesWithWs === 12 && c.spread?.topPage === 1, JSON.stringify(c.spread))
+  check('[cro] older copy without pathx: no other row, no spread', cut(buildCro({ columns: cols, rows: [r('all', 'cur', '', 1, 1, 1), r('path', 'cur', 'Blog|/blog/x', 1, 1, 1)] }, null, '2026-12-06' as ISODate), ['Blog']).spread === null)
 }
 
 console.log(`${checks - fails} of ${checks} checks passed`)

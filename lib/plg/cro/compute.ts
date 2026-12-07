@@ -58,7 +58,9 @@ export const ctr = (s: Seg) => rate(s.clickers, s.newVisitors)
 export const demoShare = (s: Seg) => rate(s.demo, s.demo + s.selfServe)
 export const botShare = (s: Seg) => rate(s.bots, s.entries)
 
-export type SegRow = { id: string; label: string; type?: string; cur: Seg; prev: Seg }
+export type SegRow = { id: string; label: string; type?: string; cur: Seg; prev: Seg
+  /** The "other pages" remainder in the entry-page table: always listed last. */
+  rest?: boolean }
 export const ZONE_LABEL: Record<string, string> = { hero: 'Hero', navbar: 'Navbar', body: 'Page body', footer: 'Footer', pricing_cards: 'Pricing plan cards', unknown: 'Not tagged', other: 'Other' }
 
 type Cell = { type: string; key: string; cur: Seg; prev: Seg }
@@ -68,6 +70,8 @@ export type DayRow = { day: ISODate; type: string; s: Seg }
 export type CroData = {
   all: { cur: Seg; prev: Seg }
   byChannel: Cell[]; byDevice: Cell[]; paths: Cell[]; zones: Click[]
+  /** Per page type, its pages not listed in `paths`, summed, with how many pages that is (empty in older saved copies). */
+  pathRest: { type: string; cur: Seg; prev: Seg; pages: { cur: number; prev: number }; wsPages: { cur: number; prev: number } }[]
   /** By IP country (top countries per range, the rest 'Other'); empty in copies saved before it existed. */
   byCountry: Cell[]
   /** Zone × motion, all page types (motion isn't kept by page type). */
@@ -106,10 +110,18 @@ export function buildCro(payload: unknown, trendPayload: unknown | null, dataEnd
     x[r.b as 'cur' | 'prev'] = { clicks: r.n, clickers: r.a }
     cta.set(r.d, x)
   }
+  const rest = new Map<string, CroData['pathRest'][number]>()
+  for (const r of rows.filter(r => r.k === 'pathx' && (r.b === 'cur' || r.b === 'prev'))) {
+    const x = rest.get(r.d) ?? { type: r.d, cur: zero(), prev: zero(), pages: { cur: 0, prev: 0 }, wsPages: { cur: 0, prev: 0 } }
+    const k = r.b as 'cur' | 'prev'
+    // pathx carries the page counts in n and y; the rest of the row is a normal segment.
+    x[k] = { ...seg(r), entries: 0, bots: 0 }; x.pages[k] = r.n; x.wsPages[k] = r.y
+    rest.set(r.d, x)
+  }
   const days = trendPayload ? unpackTrend(parseCroRows(trendPayload)).filter(r => r.k === 'day').map(r => ({ day: r.b.slice(0, 10) as ISODate, type: r.d, s: seg(r) })) : null
   return {
     all: { cur: seg(all.find(r => r.b === 'cur')), prev: seg(all.find(r => r.b === 'prev')) },
-    byChannel: cells(rows, 'lx'), byDevice: cells(rows, 'ld'), byCountry: cells(rows, 'lc'), paths: cells(rows, 'path'), zones: [...zones.values()],
+    byChannel: cells(rows, 'lx'), byDevice: cells(rows, 'ld'), byCountry: cells(rows, 'lc'), paths: cells(rows, 'path'), pathRest: [...rest.values()], zones: [...zones.values()],
     cta: [...cta.values()].sort((a, c) => c.cur.clicks - a.cur.clicks),
     days, complete: addDays(dataEnd, -1),
   }
@@ -144,6 +156,8 @@ function rollup(cs: Cell[], types: Set<string> | null, label = (k: string) => k)
 export type CroCut = {
   total: { cur: Seg; prev: Seg }
   landing: SegRow[]; channels: SegRow[]; devices: SegRow[]; countries: SegRow[]; paths: SegRow[]
+  /** How the selection's workspaces spread over its entry pages: pages with a workspace, and the top page's count. Null without pathx rows. */
+  spread: { workspaces: number; pagesWithWs: number; topPage: number; listed: number; otherPages: number } | null
   zones: { zone: string; cur: { clicks: number; clickers: number }; prev: { clicks: number; clickers: number }; ss: number | null; demo: number | null }[]
 }
 export function cut(v: CroData, selected: string[] | null): CroCut {
@@ -162,9 +176,20 @@ export function cut(v: CroData, selected: string[] | null): CroCut {
     zm.set(z.zone, x)
   }
   if (!types) for (const c of v.cta) { const x = zm.get(c.zone); if (x) { if (c.motion === 'demo') x.demo! += c.cur.clicks; else if (c.motion === 'self_serve') x.ss! += c.cur.clicks } }
-  const paths = v.paths.filter(p => !types || types.has(p.type)).map(p => ({ id: `${p.type}|${p.key}`, label: pathLabel(p.type, p.key), type: p.type, cur: p.cur, prev: p.prev }))
+  const paths: SegRow[] = v.paths.filter(p => !types || types.has(p.type)).map(p => ({ id: `${p.type}|${p.key}`, label: pathLabel(p.type, p.key), type: p.type, cur: p.cur, prev: p.prev }))
     .sort((a, c) => c.cur.newVisitors - a.cur.newVisitors)
-  return { total, landing, channels, devices, countries, paths, zones: [...zm.values()].sort((a, c) => c.cur.clicks - a.cur.clicks) }
+  // The pages not listed, summed into one row, so the table adds up to the selection's totals.
+  const rests = v.pathRest.filter(r => !types || types.has(r.type))
+  let spread: CroCut['spread'] = null
+  if (v.pathRest.length) {
+    const other = rests.reduce((a, r) => ({ cur: plus(a.cur, r.cur), prev: plus(a.prev, r.prev), pages: a.pages + r.pages.cur, ws: a.ws + r.wsPages.cur }), { cur: zero(), prev: zero(), pages: 0, ws: 0 })
+    if (other.pages > 0) paths.push({ id: '#rest', rest: true, type: types && types.size === 1 ? [...types][0] : 'Several',
+      label: `Other ${types && types.size === 1 ? [...types][0] + ' ' : ''}pages (${other.pages.toLocaleString('en-US')} pages, ${other.ws.toLocaleString('en-US')} with a workspace)`, cur: other.cur, prev: other.prev })
+    const listedWs = paths.filter(p => !p.rest && p.cur.converted > 0)
+    spread = { workspaces: paths.reduce((a, p) => a + p.cur.converted, 0), pagesWithWs: listedWs.length + other.ws,
+      topPage: Math.max(0, ...listedWs.map(p => p.cur.converted)), listed: paths.length - (other.pages > 0 ? 1 : 0), otherPages: other.pages }
+  }
+  return { total, landing, channels, devices, countries, paths, spread, zones: [...zm.values()].sort((a, c) => c.cur.clicks - a.cur.clicks) }
 }
 
 /** Daily (or weekly) series per selected page type. */
