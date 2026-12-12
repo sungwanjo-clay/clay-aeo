@@ -66,6 +66,11 @@ Same shell as the Startup Offer Program view (S§2), with these differences:
 
 ## 2. Data
 
+> **Open decision: Supabase today, Snowflake preferred.** This view’s data lives in Supabase today, and §2.1–2.3 say
+> exactly how to read it, so it can be built as is. We’d prefer to consolidate into Snowflake and dbt if that’s
+> possible (§2.4). Build the reader behind one function (`load_portfolio() -> PortfolioData`) so the source can be
+> swapped without touching the UI.
+
 ### 2.1 Pipeline (upstream, not part of the dashboard)
 
 Clay workflows build a weekly snapshot in a Supabase project (schema `portfolio`, reporting views in schema
@@ -98,11 +103,30 @@ Only **complete, non-staging** snapshots are shown. The dashboard reads; it neve
 Definitions of the views that produce numbers are in Appendix C (latest versions: migrations `008_churned_arr.sql`,
 `009_sales_tier.sql`, `010_firm_list_sync.sql`).
 
-**Access.** Today the page reads these through `public.portfolio_export(p_key, p_view, p_offset, p_limit)`, an RPC
-that takes a read key and returns pages of up to 5,000 rows (`done` is true on the last page), synced weekly into the
-page’s own store. For Streamlit, either:
-- call the same RPC with a read key (store it in `st.secrets`, never in the repo), paging until `done`; or
-- connect to Postgres with the read-only `dashboard_sync` role and `select * from dashboard.<view>`.
+**Access (works today).** The page reads these through `public.portfolio_export(p_key, p_view, p_offset, p_limit)`,
+an RPC that takes a read key and returns pages of up to 5,000 rows (`done` is true on the last page). For Streamlit:
+
+| Setting | Value |
+|---|---|
+| Supabase project URL | `https://erfisyzlrwzdgcafscmz.supabase.co` |
+| Endpoint | `POST {url}/rest/v1/rpc/portfolio_export` |
+| Headers | `apikey: {SUPABASE_PUBLISHABLE_KEY}`, `Content-Type: application/json` |
+| Body | `{"p_key": "{PORTFOLIO_READ_KEY}", "p_view": "<view>", "p_offset": 0, "p_limit": 5000}` |
+| Keys | `SUPABASE_PUBLISHABLE_KEY` (the project’s publishable key) and `PORTFOLIO_READ_KEY` (a read-only key; it can call `portfolio_export` and nothing else). The dashboard owner provides both |
+| Alternative | connect to Postgres with the read-only `dashboard_sync` role and `select * from dashboard.<view>` (credentials from the dashboard owner) |
+
+Keep the keys in Streamlit secrets (`.streamlit/secrets.toml` locally, the app’s secrets in Snowflake when deployed),
+**never in the repo**:
+
+```toml
+[portfolio]
+supabase_url = "https://erfisyzlrwzdgcafscmz.supabase.co"
+publishable_key = "<from the dashboard owner>"
+read_key = "<from the dashboard owner>"
+```
+
+A Snowflake-hosted Streamlit app needs an external access integration to reach the Supabase host; that is a data team
+setting. If it can’t be granted, use the consolidation route in §2.4.
 
 Read the views **one at a time**: the snapshot views are heavy and running them together hits Supabase’s statement
 timeout. Retry a view up to 5 times on a statement-timeout error, waiting 5 s × attempt. Cache the assembled data for
@@ -151,6 +175,30 @@ timeout. Retry a view up to 5 times on a statement-timeout error, waiting 5 s ×
   `error` cut to 120 characters for runs that weren’t `ok`, `recorded_at` as a date).
 
 `syncedAt` (shown in the top controls) = when you assembled the data, i.e. the cache fill time.
+
+### 2.4 Preferred: consolidate into Snowflake and dbt (if possible)
+
+The goal is one source for every tab: Snowflake, with the logic in dbt. That is possible here, with one dependency.
+
+**What dbt can replace.**
+- The `dashboard.*` views (Appendix C) become dbt community models (`models/community/…`, building into
+  `dbt.community`). The SQL carries over almost one for one.
+- The **Refresh Clay status** step goes away. Today a Clay workflow looks each company up in Snowflake and writes the
+  answer into Supabase. In dbt it is a join on domain to `DBT.PROD.CUSTOMERS` (workspaces, ever paid, paying now,
+  `ARR`, churn from the last invoice annualized, first workspace and first invoice dates), so it is never stale.
+- Weekly history. Which companies counted in a week follows from evidence timestamps (a relationship counts from its
+  first qualifying evidence, `first_observed_at`). Numbers that can’t be rebuilt later, such as each week’s paying ARR,
+  are kept with a dbt snapshot taken weekly.
+
+**What it needs: a landing place in Snowflake.** dbt only transforms data already in the warehouse. These come from
+outside and are written by Clay workflows today: the firm list (Venture Partner Program sheet), discovered companies
+and their evidence, verification status, and source runs. They need raw tables in Snowflake that the workflows (or a
+sheet / connector sync) can write to. Ask the data team where those can land; `streamlit_apps.writeback` is set aside
+for apps saving data, so a raw landing schema may be the better fit.
+
+**If consolidation goes ahead**, keep the view identical: build models that return the same columns as the Supabase
+views in §2.2, point `load_portfolio()` at them, and check one closed week’s strip, Firms table and Companies totals
+against the Supabase numbers before switching over. Until then, read Supabase as in §2.2.
 
 ---
 
