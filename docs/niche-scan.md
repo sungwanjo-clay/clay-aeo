@@ -43,6 +43,8 @@ Work in a scratch folder `W`. Never print credentials. Keep raw results in files
 7. **Write.** `ArtifactData` `batch`: `set` `youtube/scan-thumbs-<i>` from each `W/now/thumbs/scan-thumbs-<i>.json`
    (at most 4 per batch; pass `if_version` for parts that exist), then `set` collection `youtube`, doc `scan`,
    `file_path` `W/now/scan.json`, `if_version` from step 1 (omit it on the first run), last.
+   Then `NODE_USE_ENV_PROXY=1 node scripts/push-docs.mjs scan W/now/scan.json W/now/thumbs` (Snowflake's feed; exit 3:
+   report it, the artifact write still counts).
 8. **Creator roster.** `ArtifactData` `get` collection `youtube`, doc `roster` into `W/prev` (note its `version`), then
    `NODE_USE_ENV_PROXY=1 node scripts/creator-roster.mjs W/roster --creators W/prev/youtube/creators.json --scan W/now/scan.json --prev W/prev/youtube/roster.json`
    (about 3 quota units per channel; skip it and say so if the scan used the day's quota). It re-reads every tracked
@@ -50,6 +52,7 @@ Work in a scratch folder `W`. Never print credentials. Keep raw results in files
    Brand / Too small, keeping `firstSeen` and the team's decisions. New channels this week's scan added (including any
    found by a Clay search on one hit) land here automatically, and Affiliate or Talks Clay ones show on the tab as
    "new". `set` `youtube/roster` from `W/roster/roster.json` (`if_version` from above; refuse over 240 KB).
+   Then `NODE_USE_ENV_PROXY=1 node scripts/push-docs.mjs roster W/roster/roster.json`.
 9. **Report** in one line: channels, videos scored, outliers, new videos, rising terms, the 15 ideas (marking new ones), and the roster's counts by status with the new Affiliate / Talks Clay channels.
 
 The health check warns when `youtube/scan` is older than 8 days or partial.

@@ -28,6 +28,9 @@ Work in a scratch folder `W`. Never print credentials or paste sheet rows into c
    for i < the `thumbParts` in `dist/creators/creators.json` (ignore leftover higher-numbered files), then
    `youtube/creators` from `dist/creators/creators.json` **last**, each with `if_version` from step 2 (omit it for a
    part that doesn't exist yet). Batches under 1 MB (about 3 thumbnail parts each).
+   Then copy the same files to Snowflake's feed: `NODE_USE_ENV_PROXY=1 node scripts/push-docs.mjs creators dist/creators`
+   (env `AEO_SUPABASE_URL`, `AEO_SUPABASE_KEY`, `PLG_DOCS_WRITE_KEY`). Exit 3: report `snowflake feed: not written (<reason>)`;
+   the artifact write above still counts.
 8. **Report** one line: sheet pulled (edited when) or why not, placements, team decisions, candidates, written or not.
 
 The daily saved-views refresh (docs/cache-refresh.md step 2) skips its own creator refresh when `youtube/creators`
@@ -35,3 +38,13 @@ was fetched in the last 12 hours, so the two jobs don't repeat the YouTube calls
 
 Tests: `npm run test:creators` (sheet edits people make by hand, refusals, the row-drop guard) runs with
 `npm run test:e2e`.
+
+## Snowflake feed (PLG Weekly Metrics Streamlit app)
+
+The Streamlit version of the dashboard reads these documents from Snowflake. Each job writes the same files to the
+AEO Supabase project with `scripts/push-docs.mjs` (function `plg_docs_put`, key `PLG_DOCS_WRITE_KEY`), and the dbt_clay
+`supabase_aeo` pipeline copies them to `DLT.SUPABASE_AEO.PLG_DOCS` every morning. The documents aren't readable with
+the publishable key; the pipeline reads them with a separate read key.
+
+One-time backfill (or after a missed day): `ArtifactData` `list` collection `youtube` with `out_dir` = `W/all` (follow
+`next_cursor` until done), then `NODE_USE_ENV_PROXY=1 node scripts/push-docs.mjs backfill W/all/youtube`.
