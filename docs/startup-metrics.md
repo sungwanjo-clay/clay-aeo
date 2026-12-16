@@ -53,7 +53,17 @@
 
 **Partner penetration:** the section is kept. Only the partner-list row was removed from the funnel.
 
-**Eligible workspaces (from Nov 18):** eligibility follows the Startup Offer Eligibility workflow in Clay: verified Seed or Series A, VC-backed, and a net-new workspace. Pre-Seed doesn't qualify. Backing from a partner firm can change the offer tier but doesn't make a company eligible on its own. The data will come from the workflow's weekly eligibility snapshot in Snowflake, which isn't hooked up yet, so the tile and funnel step show "Not connected". The Salesforce funding-round field is not used for this.
+**Eligible workspaces (from Nov 18; rule updated Dec 16):** eligibility follows the Startup Offer Eligibility workflow in Clay: Pre-Seed, Seed or Series A, VC-backed, and not a paying customer (never paid, or stopped paying at least 6 months ago). A free workspace no longer disqualifies a company: the net-new workspace requirement was dropped on Dec 16. Backing from a partner firm can change the offer tier but doesn't make a company eligible on its own. The data will come from the workflow's weekly eligibility snapshot in Snowflake, which isn't hooked up yet, so the tile and funnel step show "Not connected". The Salesforce funding-round field is not used for this.
+
+## Startup offer ad audience (from Dec 16)
+
+One list of portfolio companies feeds both the LinkedIn and the Meta audience, so the two platforms target the same companies. It is recomputed from each complete week (`supabase/migrations/014_startup_offer_audience.sql`):
+
+- **Stage** (the latest round Discovery verified, not Salesforce): Pre-Seed, Seed, Series A, Early Stage VC, or no stage (stealth, undisclosed, SAFE, convertible note, series unknown). Out: Series B and later, Later/Late Stage VC, growth, private equity, IPO.
+- **Clay:** not paying now, and never paid or stopped paying at least 182 days before the week. Out: paying now, stopped under 6 months ago, paid with no known churn date, Clay status not checked.
+- **No holdout.** This is for full distribution, not a test.
+- **Read it:** `dashboard.startup_offer_audience` (latest week), or `public.portfolio_offer_audience_h` for the weekly Clay load: `p_mode = 'all'` pages through the whole list; `'changes'` returns who joined and who left since the previous complete week.
+- It is targeting, not eligibility: the eligibility workflow still checks every form lead before an offer goes out.
 
 ## Portfolio penetration (from Nov 18; own Portfolio tab from Nov 19)
 
