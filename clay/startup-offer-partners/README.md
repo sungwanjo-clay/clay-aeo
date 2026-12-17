@@ -51,7 +51,9 @@ No change to either Clay workflow.
 1. Run `supabase/migrations/015_partner_verifications.sql` in the SQL editor of the portfolio project.
 2. Create the Edge Function `partner-verify` from `index.ts` and `handler.ts`, either in the dashboard editor or with
    `supabase functions deploy partner-verify --no-verify-jwt`. Turn **JWT verification off**: Clay authenticates with
-   `x-portfolio-key`, which the function checks.
+   `x-portfolio-key`, which the function checks. The deployed function's slug is `dynamic-handler`
+   (`/functions/v1/dynamic-handler`); the code lives in `supabase/functions/partner-verify`. If you redeploy under another
+   slug, update `FN` in `add_partner_branch.py` and rerun it.
 3. Make the token (`openssl rand -hex 32`) and save it as the function secret `PARTNER_TOKEN_OPENAI`. Send OpenAI only
    its SHA-256 (`printf %s "$TOKEN" | shasum -a 256`). The token never goes in Clay, chat, a doc or the repo.
 4. When OpenAI sends the offer ID:
