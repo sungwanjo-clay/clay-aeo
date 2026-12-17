@@ -16,4 +16,4 @@ $P -c "create role anon nologin; create role authenticated nologin; create role 
        insert into portfolio.ingest_keys values ('clay-workflows', extensions.crypt('testkey', extensions.gen_salt('bf')), '{firms}', null);"
 sed '/notify pgrst/d' "$R/migrations/015_partner_verifications.sql" | $P
 echo "015 applied"
-deno run --allow-run=psql --allow-env "$R/test/015_partner_verify_test.ts"
+deno run --allow-run=psql --allow-env "$R/functions/partner-verify/handler_test.ts"

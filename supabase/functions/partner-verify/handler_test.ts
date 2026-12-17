@@ -1,7 +1,7 @@
 /// <reference lib="deno.ns" />
 // End-to-end test of migration 015 + supabase/functions/partner-verify against a local Postgres and a fake partner API.
 // Usage: supabase/test/015_test.sh <workdir>   (sets PGHOST/PGPORT and applies the migration first)
-import { makeHandler } from '../functions/partner-verify/handler.ts'
+import { makeHandler } from './handler.ts'
 
 const ARGS: Record<string, string[]> = {
   partner_key_ok: ['p_key'],
