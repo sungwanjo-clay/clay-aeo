@@ -5,8 +5,9 @@ import { makeHandler } from './handler.ts'
 
 const ARGS: Record<string, string[]> = {
   partner_key_ok: ['p_key'],
-  partner_claim: ['p_program', 'p_code_hash', 'p_email', 'p_submission_id'],
-  partner_record: ['p_program', 'p_code_hash', 'p_lease_id', 'p_outcome', 'p_status', 'p_http_status'],
+  partner_program: ['p_program'],
+  partner_claim: ['p_program', 'p_claim_key', 'p_email', 'p_submission_id', 'p_code_hash'],
+  partner_record: ['p_program', 'p_claim_key', 'p_lease_id', 'p_outcome', 'p_status', 'p_http_status'],
 }
 const CAST: Record<string, string> = { p_lease_id: '::uuid', p_http_status: '::int' }
 
@@ -24,7 +25,7 @@ async function rpc(fn: string, a: Record<string, unknown>) {
   const names = ARGS[fn]
   const j = JSON.stringify(a)
   const list = names.map((n) => `nullif(j->>'${n}', '')${CAST[n] ?? ''}`).join(', ')
-  const out = await psql(`select to_jsonb(public.${fn}(${list}))::text from (select :'j'::jsonb j) s;`, { j })
+  const out = await psql(`select coalesce(to_jsonb(public.${fn}(${list}))::text, 'null') from (select :'j'::jsonb j) s;`, { j })
   return JSON.parse(out)
 }
 
@@ -41,7 +42,8 @@ const fakeFetch = (async (_url: string, init: RequestInit) => {
 
 const TOKEN = 'ab'.repeat(32)
 let tokenOn = true
-const h = makeHandler({ rpc, fetch: fakeFetch, env: (n) => (n === 'PARTNER_TOKEN_OPENAI' && tokenOn ? TOKEN : undefined) })
+let today = new Date('2027-01-15T12:00:00Z')
+const h = makeHandler({ rpc, fetch: fakeFetch, env: (n) => (n === 'PARTNER_TOKEN_OPENAI' && tokenOn ? TOKEN : undefined), now: () => today })
 const call = async (body: Record<string, unknown>, key = 'testkey') => {
   const r = await h(new Request('http://x/', { method: 'POST', headers: { 'x-portfolio-key': key }, body: JSON.stringify(body) }))
   return { http: r.status, ...(await r.json()) }
@@ -59,7 +61,7 @@ const o = async (b: Record<string, unknown>) => (await call(b)).outcome
 
 // Before switching on.
 check('not configured until enabled', await o(app(code('A'))), 'not_configured')
-await psql(`update partners.programs set offer_id = 'clay-startups', credits = 777, enabled = true where program = 'openai';`, {}, 'postgres')
+await psql(`update partners.programs set settings = settings || '{"offer_id": "clay-startups"}', credits = 777, enabled = true where program = 'openai';`, {}, 'postgres')
 tokenOn = false
 check('not configured without token', await o(app(code('A'))), 'not_configured')
 tokenOn = true
@@ -71,7 +73,7 @@ check('bad email', await o(app(code('A'), 'nope')), 'invalid_email')
 check('unknown program', await o({ ...app(code('A')), program: 'acme' }), 'not_configured')
 
 const v = await call(app(code('A')))
-check('valid code', [v.outcome, v.credits, v.recorded], ['valid', 777, true])
+check('valid code', [v.outcome, v.credits, v.funding_research, v.recorded], ['valid', 777, false, true])
 check('same person again: no new call', [await o(app(code('A'))), seen.length], ['already_redeemed', 1])
 check('other email, same code', await o(app(code('A'), 'bob@other.io')), 'other_recipient')
 
@@ -109,13 +111,36 @@ await psql(`update partners.redemptions set lease_until = now() - interval '1 se
 check('expired lease -> calls again', await o(app(code('F'))), 'valid')
 
 // Stale record (lease no longer ours) is ignored.
-check('stale record ignored', (await rpc('partner_record', { p_program: 'openai', p_code_hash: 'a'.repeat(64), p_lease_id: crypto.randomUUID(), p_outcome: 'valid', p_status: 'valid' })).recorded, false)
+check('stale record ignored', (await rpc('partner_record', { p_program: 'openai', p_claim_key: 'code:' + 'a'.repeat(64), p_lease_id: crypto.randomUUID(), p_outcome: 'valid', p_status: 'valid' })).recorded, false)
+
+
+// ---- Shared promo code partner (one claim per company domain) and a "none" partner.
+await psql(`insert into partners.programs (program, verifier, credits, enabled, invalid_message, settings, rules) values
+  ('acme', 'shared_code', 555, true, 'Wrong Acme code.', jsonb_build_object('code_hashes', jsonb_build_array(encode(extensions.digest(upper('ACME-LAUNCH'), 'sha256'), 'hex')), 'case_insensitive', true, 'expires_at', '2027-06-30', 'max_claims', 2), '{"funding_research": true}'),
+  ('beta', 'none', 333, true, null, '{}', '{}');`, {}, 'postgres')
+const nAcme = seen.length
+const w = await call({ program: 'acme', code: 'nope', email: 'ana@acme.io' })
+check('shared: wrong code -> invalid + message', [w.outcome, w.applicant_message], ['invalid', 'Wrong Acme code.'])
+check('shared: wrong code leaves no record', await psql(`select count(*) from partners.redemptions where program = 'acme';`, {}, 'postgres'), '0')
+const ok1 = await call({ program: 'acme', code: 'acme-launch', email: 'ana@acme.io' })
+check('shared: right code (any case) -> valid, research rule', [ok1.outcome, ok1.credits, ok1.funding_research], ['valid', 555, true])
+check('shared: same person again', await o({ program: 'acme', code: 'ACME-LAUNCH', email: 'ana@acme.io' }), 'already_redeemed')
+check('shared: colleague at same company', await o({ program: 'acme', code: 'ACME-LAUNCH', email: 'bob@acme.io' }), 'other_recipient')
+check('shared: another company', await o({ program: 'acme', code: 'ACME-LAUNCH', email: 'cy@other.io' }), 'valid')
+check('shared: cap reached', await o({ program: 'acme', code: 'ACME-LAUNCH', email: 'di@third.io' }), 'limit_reached')
+today = new Date('2027-07-01T00:00:00Z')
+check('shared: expired', await o({ program: 'acme', code: 'ACME-LAUNCH', email: 'ed@fourth.io' }), 'expired')
+today = new Date('2027-01-15T12:00:00Z')
+check('shared: no partner calls', seen.length - nAcme, 0)
+check('none: no code needed', await o({ program: 'beta', code: '', email: 'fay@five.io' }), 'valid')
+check('none: one per company', await o({ program: 'beta', code: '', email: 'gus@five.io' }), 'other_recipient')
+check('disabled partner', (await psql(`update partners.programs set enabled = false where program = 'beta';`, {}, 'postgres'), await o({ program: 'beta', email: 'hi@six.io' })), 'not_configured')
 
 // What reached the partner, and what was stored.
 check('request fields', [...new Set(seen.map((s) => Object.keys(s).sort().join(',')))], ['code,offer_id,partner_token,redemption_id'])
 check('redemption IDs are 64 hex', seen.every((s) => /^[0-9a-f]{64}$/.test(String(s.redemption_id))), true)
 check('no raw code stored', await psql(`select count(*) from partners.redemptions r where row_to_json(r)::text like '%TESTCODE%';`, {}, 'postgres'), '0')
-check('anon cannot call claim', await psql(`select has_function_privilege('anon', 'public.partner_claim(text,text,text,text)', 'execute');`, {}, 'postgres'), 'f')
+check('anon cannot call claim', await psql(`select has_function_privilege('anon', 'public.partner_claim(text,text,text,text,text)', 'execute');`, {}, 'postgres'), 'f')
 check('anon cannot read tables', await psql(`select has_table_privilege('anon', 'partners.redemptions', 'select');`, {}, 'postgres'), 'f')
 
 console.log(fails ? `${fails} FAILED` : 'all passed')

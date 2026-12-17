@@ -98,7 +98,8 @@ PARTNER_RULE = {'id': 'partner', 'name': 'Partner program application', 'conditi
 old_rules = [r for r in (node(cond).get('rulesConditionalConfig') or {}).get('rules') or [] if r['id'] != 'partner']
 # A connected rule can't be removed: add the new rule beside any old one, move the edge (step 4), then drop the old.
 upd(cond, 'branch rules', conditionalMode='rules', rulesConditionalConfig={'rules': old_rules + [PARTNER_RULE]})
-upd(GOOGLE, 'funding research on default route', incomingEdges=[{'sourceNode': cond, 'isDefaultRoute': True}])
+if 'research_merge' not in st:
+    upd(GOOGLE, 'funding research on default route', incomingEdges=[{'sourceNode': cond, 'isDefaultRoute': True}])
 
 # 4. Request body for the Edge Function.
 prep = create('prepare', {'name': 'Prepare partner code check', 'nodeType': 'code', 'incomingEdges': [{'sourceNode': cond}]})
@@ -151,16 +152,29 @@ t2 = check_tool('redeem2', 'Check partner code again (Supabase)', [{'sourceNode'
 mg = create('merge', {'name': 'Partner code result', 'nodeType': 'merge',
     'incomingEdges': [{'sourceNode': rc, 'isDefaultRoute': True}, {'sourceNode': t2}]})
 res = {}
-for f in ('outcome', 'credits', 'applicant_message'):
+for f in ('outcome', 'credits', 'applicant_message', 'funding_research'):
     res[f] = {'type': 'coalesce', 'candidates': [
         {'type': 'reference', 'expression': '{{%s_2}}' % f, 'sourceBindings': {f + '_2': {'sourceNodeId': t2, 'sourcePath': '$.result.' + f}}},
         {'type': 'reference', 'expression': '{{%s_1}}' % f, 'sourceBindings': {f + '_1': {'sourceNodeId': t1, 'sourcePath': '$.result.' + f}}}]}
-rprops = {'outcome': {'type': 'string'}, 'credits': {'type': 'number'}, 'applicant_message': {'type': 'string'}}
+rprops = {'outcome': {'type': 'string'}, 'credits': {'type': 'number'}, 'applicant_message': {'type': 'string'},
+          'funding_research': {'type': 'boolean'}}
 upd(mg, 'result merge', name='Partner code result', description='The second attempt if there was one, otherwise the first.',
     inputSchema=obj(rprops), outputSchema=obj(rprops), mergeInputMappingConfig=res)
 
-# 7. Screening record, shaped like the other screening steps.
+# 7. The partner's card decides whether a valid code still goes through funding research.
+rcond = create('research_cond', {'name': 'Partner asks for funding research?', 'nodeType': 'conditional', 'incomingEdges': [{'sourceNode': mg}]})
+upd(rcond, 'research rule name', name='Partner asks for funding research?',
+    description="A valid code from a partner whose card says funding_research: true continues to the usual funding research.")
+upd(rcond, 'research rule input', inputSchema={'type': 'object', 'properties': {
+    'outcome': ref(mg, '$.outcome'), 'funding_research': ref(mg, '$.funding_research', 'boolean')}})
+upd(rcond, 'research rule', conditionalMode='rules', rulesConditionalConfig={'rules': [
+    {'id': 'research', 'name': 'Valid code; partner wants funding research', 'condition': {'type': 'GroupOp', 'combinationMode': 'And', 'items': [
+        {'type': 'BinOp', 'value': 'valid', 'dataPath': ['outcome'], 'operator': 'Equal'},
+        {'type': 'BinOp', 'dataPath': ['funding_research'], 'operator': 'True'}]}}]})
+
+# 8. Screening record, shaped like the other screening steps.
 dec = create('decision', {'name': 'Partner code decision', 'nodeType': 'code', 'incomingEdges': [{'sourceNode': mg}]})
+upd(dec, 'decision after research rule', incomingEdges=[{'sourceNode': rcond, 'isDefaultRoute': True}])
 upd(dec, 'decision name', name='Partner code decision',
     description="Verified code: accept at the partner's credit tier (from Supabase). Invalid code: reject with the partner's message. Anything uncertain: manual review.")
 dprops = {'outcome': ref(mg, '$.outcome'), 'credits': ref(mg, '$.credits', 'number'), 'applicant_message': ref(mg, '$.applicant_message')}
@@ -179,7 +193,16 @@ upd(dec, 'decision outputs', outputSchema=obj({
     'delivery_screening_json': {'type': 'string'}}, ['decision', 'delivery_screening_json']))
 upd(dec, 'decision code', code=code('decision.py'))
 
-# 8. Into the shared screening record (the merge candidate added by the first build stays).
+# 9. Funding research starts from either path: startup applications, or partners whose card asks for it.
+rmerge = create('research_merge', {'name': 'Start funding research', 'nodeType': 'merge',
+    'incomingEdges': [{'sourceNode': rcond, 'ruleId': 'research', 'ruleName': 'Valid code; partner wants funding research'}]})
+upd(rmerge, 'research merge name', name='Start funding research',
+    description='Startup applications, and partner applications whose card asks for funding research, continue here.')
+upd(GOOGLE, 'funding research after the merge', incomingEdges=[{'sourceNode': rmerge}])
+upd(rmerge, 'research merge inputs', incomingEdges=[{'sourceNode': cond, 'isDefaultRoute': True},
+    {'sourceNode': rcond, 'ruleId': 'research', 'ruleName': 'Valid code; partner wants funding research'}])
+
+# 10. Into the shared screening record (the merge candidate added by the first build stays).
 c = node(COLLECT)
 edges = [e for e in c['incomingEdges'] if e.get('sourceNode') != dec] + [{'sourceNode': dec}]
 mc = c['mergeInputMappingConfig']
@@ -187,7 +210,7 @@ cands = [x for x in mc['screening_record']['candidates'] if 'openai_record' not 
 cands.append({'type': 'reference', 'expression': '{{partner_record}}', 'sourceBindings': {'partner_record': {'sourceNodeId': dec, 'sourcePath': '$.delivery_screening_json'}}})
 upd(COLLECT, 'collect wiring', incomingEdges=edges, mergeInputMappingConfig=dict(mc, screening_record=dict(mc['screening_record'], candidates=cands)))
 
-# 9. Applicant text for an invalid code: the partner's own message from Supabase, else a generic one.
+# 11. Applicant text for an invalid code: the partner's own message from Supabase, else a generic one.
 a = node(APPREQ)['code']
 old_line = "    if 'openai_code_invalid' in s:return \"We couldn't verify your OpenAI Startup Program code. Please check you copied the whole code from the OpenAI benefits portal and submit the form again.\"\n"
 generic = "    if 'partner_code_invalid' in s:return \"We couldn't verify your partner program code. Please check you copied the whole code and submit the form again.\"\n"
@@ -201,7 +224,22 @@ call_new = "'rejection_reason':(text(r.get('partner_invalid_message')) if 'partn
 if call_new not in a:
     assert a.count(call_old) == 1, 'rejection_reason call not found'
     a = a.replace(call_old, call_new)
-upd(APPREQ, 'rejection text', code=a)
+# A partner applicant's credits come from the partner's card, on every path (including funding research).
+start = a.find("'credits':int(r.get('monthly_credits_candidate')")
+if start >= 0:
+    i = a.index('(', start); depth = 0
+    for j in range(i, len(a)):
+        depth += {'(': 1, ')': -1}.get(a[j], 0)
+        if depth == 0:
+            break
+    orig = a[start + len("'credits':"):j + 1]
+    a = a[:start] + "'credits':(int(context.get_input('partner_credits')) if text(context.get_input('partner_program')) and context.get_input('partner_credits') else " + orig + ")" + a[j + 1:]
+else:
+    assert "context.get_input('partner_credits')" in a, 'credits expression not found'
+upd(APPREQ, 'rejection text and partner credits', code=a)
+ap = node(APPREQ)['inputSchema']
+upd(APPREQ, 'partner credit inputs', inputSchema=dict(ap, properties=dict(ap['properties'],
+    partner_credits=ref(mg, '$.credits', 'number'), partner_program=ref(VALIDATE, '$.program'))))
 
 save()
 print(json.dumps(st))

@@ -10,6 +10,7 @@ REVIEW_NOTES = {
     'not_configured': 'This partner program is not switched on yet (token, offer ID or credits missing).',
     'invalid_email': 'No usable work email reached the code check.',
     'no_response': 'The code check did not return a result (Supabase or the Edge Function may be down).',
+    'limit_reached': "This partner's claim limit is reached. Check with the partner before approving more.",
     'credits_missing': 'The code was verified, but no credit tier is set for this partner in Supabase.',
 }
 
@@ -32,7 +33,7 @@ def handler(context):
         decision, reasons = 'manual_review', ['partner_branch_customer_check_not_clear']
     elif outcome_key == 'valid':
         decision, reasons = 'eligible_candidate', ['partner_code_verified']
-    elif outcome in ('invalid', 'invalid_format'):
+    elif outcome in ('invalid', 'invalid_format', 'expired'):
         decision, reasons = 'ineligible', ['partner_code_invalid']
     else:
         decision, reasons = 'manual_review', ['partner_code_' + outcome_key]
