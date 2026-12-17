@@ -47,7 +47,7 @@ def handler(context):
         'decision': decision,
         'company_qualification': 'partner_program_verified' if outcome_key == 'valid' else 'partner_program_unverified',
         'offer_tier_candidate': 'partner_' + program,
-        'monthly_credits_candidate': credits or None,
+        'monthly_credits_candidate': credits,
         'application_key': context.get_input('application_key') or '',
         'submission_id': context.get_input('submission_id') or '',
         'company_name': context.get_input('company_name') or '',

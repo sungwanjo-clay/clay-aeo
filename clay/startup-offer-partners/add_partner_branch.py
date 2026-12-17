@@ -11,7 +11,7 @@ E = os.path.dirname(os.path.abspath(__file__))
 W = 'wf_0tpjdxuD4gZZaHxiSyb'
 INPUT, VALIDATE, DECIDE = 'wfn_0tpjdxukVvP7JFWt6g2', 'wfn_0tpjdxuotmFYFy9728y', 'wfn_0tpjdxuV7S6mMtHuwdY'
 BILLING, GOOGLE, COLLECT, APPREQ = 'wfn_0tpjdxus7N5Y3mXyefj', 'wfn_0tpjdxuKPHhS9HNXWGq', 'wfn_0tpjdxuURENjvoVHNUk', 'wfn_0tpjdxuAKgrF4Q4pFm8'
-FN = 'https://erfisyzlrwzdgcafscmz.supabase.co/functions/v1/partner-verify'
+FN = 'https://erfisyzlrwzdgcafscmz.supabase.co/functions/v1/dynamic-handler'
 STATE = os.path.join(E, 'built.json')
 st = json.load(open(STATE)) if os.path.exists(STATE) else {}
 
