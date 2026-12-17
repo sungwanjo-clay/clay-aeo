@@ -73,7 +73,8 @@
 
 9. As Growth, I see weekly bot fetches against **MCP-sourced sign-ups** per platform, with a lag, and the correlation.
 10. As Growth, I split **Claude-User** into Claude Code vs the Claude apps.
-11. As SEO, I see **AI click-through**: of the times an AI opened a page for someone, how often a person then came.
+11. As SEO / content, I see **AI click-through** overall and **by page type**: of the times an AI opened a page for
+    someone, how often a person then clicked through, so we learn which kinds of content earn the click.
 12. As content, I see **ignored pages**: live pages with zero bot hits in 30 days.
 13. As content, I see a scatter of bot attention vs human value, one dot per URL.
 14. As SEO, I get an **anomaly feed**: spikes, drops, a bot going silent, a new bot, error bursts, each linked to the
@@ -177,7 +178,7 @@ reader needs them. Copy is verbatim.
 | **Training** | `BOT_PURPOSE = 'training'`. | `A bot copying pages to teach a future AI model. Nobody is waiting on the answer.` |
 | **Indexing** | `BOT_PURPOSE = 'indexing'`. | `A search engine or AI search tool filing our page so it can find it later.` |
 | **AI-referred visits** | Human sessions (bots removed, §5.5) whose referrer or `utm_source` is an AI tool (§5.6). | `People who clicked a link to us from ChatGPT, Claude, Perplexity or Gemini.` |
-| **AI click-through** | AI-referred visits ÷ live fetches, same pages and range. Shown as a rate per 100. | `For every 100 times an AI opened our page for someone, how many people then clicked through to us.` |
+| **AI click-through** | AI-referred visits ÷ live fetches (Claude Code excluded), same pages and range. Rate per 100. By page type in §8.2. | `For every 100 times an AI opened our page for someone, how many people then clicked through to us.` |
 | **Signups from AI answers** | Workspaces whose first-touch channel is `Organic: AI Tools` (unbounded window). | `New workspaces whose first visit came from an AI answer (ChatGPT, Claude, Perplexity, Gemini). Counted by the link they clicked or its UTM tag. MCP sign-ups are counted separately.` |
 | **MCP-sourced signups** | Distinct workspaces with `BINARY_SOURCED_BY_MCP = 1` in `CUSTOMERS`, by `CREATED_AT_UTC`. | `New workspaces created through an AI tool’s Clay connector (MCP), for example from inside Claude or ChatGPT, without visiting our site first.` |
 | **Signups** (page level) | Workspaces whose attributed first-touch session landed on the page / page type. | `New workspaces whose first visit started on this page.` |
@@ -333,7 +334,27 @@ One row per page type (§5.2). Columns: `Page type`, `Pages` (distinct URLs with
 `Bot share` red when it is > 3× `Signup share`, `Signup share` green when > 3× `Bot share`. Under the table, the note:
 `Page types follow the CRO grouping; locale prefixes are stripped, so use the Locale filter for /fr/ and others.`
 
-### 8.2 Bot attention vs human value (scatter)
+### 8.2 AI click-through by page type
+
+The question: *do some kinds of content earn the click from an AI answer more than others?* One row per page type,
+sorted by rate, hidden below 1,000 live fetches in range.
+
+- **Rate** = AI-referred visits ÷ live fetches × 100, on the **same pages** (join on host + normalized path) and the same
+  range. Live fetches **exclude `Claude-User · Claude Code`** (a developer tool reading docs; no person clicks through).
+- **Per app** columns compare each app with its own bot, so the ratio isn’t mixed: `ChatGPT` = chatgpt visits ÷
+  `ChatGPT-User` fetches; `Claude apps` = claude visits ÷ `Claude-User · apps`; `Perplexity` = perplexity visits ÷
+  `Perplexity-User` + `PerplexityBot` live fetches.
+- Under the table, an expander `Trend by week` draws one line per page type (top 6 by live fetches), weekly rate, so
+  content teams can see a type improving after a rewrite.
+- **Caveats** (show as the footnote in the mockup): some AI apps strip the referrer and add no UTM, so the rate is a
+  **floor**; compare types and weeks with each other, not with a benchmark. A visit can land on a different page than the
+  one fetched (redirects); the same-path join drops those, which is fine for comparisons.
+- Copy for the tooltip: `For every 100 times an AI opened one of these pages for someone, how many people then clicked
+  through to it. Higher = this kind of page earns the click, not just the read.`
+
+SQL: Appendix A.9.
+
+### 8.2b Bot attention vs human value (scatter)
 
 One dot per URL: x = bot hits (log), y = human visits (log), size = signups, color = page type. Quadrant labels:
 `Bots and people` (top right), `Bots only` (bottom right), `People only` (top left). Click a dot → Tab 3.
@@ -548,6 +569,7 @@ Terra tokens (as in **W§15**): background `#fefdfb`, text `#1b1a18`, muted `#6a
 - [ ] `Bot requests` for a range equals `COUNT(*)` on the raw table for the same filters (spot check, once).
 - [ ] The By purpose / By bot and Company / Bot toggles switch without re-querying.
 - [ ] Claude-User shows as two rows / lines (Claude Code, apps) everywhere bots are listed.
+- [ ] §8.2 click-through by page type excludes Claude Code fetches and hides types under 1,000 fetches.
 - [ ] §11.1: lag shifts the lines, r recomputes, n is shown, r is hidden below 8 weeks, Cursor shows its note.
 - [ ] Every metric has the §4 tooltip, verbatim.
 - [ ] Health banner shows when bot logs are > 2 days behind or AEO > 8 days.
@@ -713,6 +735,39 @@ FROM webflow_pages w
 LEFT JOIN agg_bot_requests_daily b ON b.host = w.host AND b.path = w.path
 GROUP BY ALL
 HAVING w.last_updated > COALESCE(last_openai, '1970-01-01') OR w.last_updated > COALESCE(last_claudebot, '1970-01-01');
+```
+
+### A.9 AI click-through by page type
+
+```sql
+WITH f AS (   -- live fetches per page, without Claude Code
+  SELECT host, path, page_type,
+         SUM(requests)                                                        AS fetches,
+         SUM(IFF(bot_label = 'ChatGPT-User', requests, 0))                    AS f_chatgpt,
+         SUM(IFF(bot_label = 'Claude-User · apps', requests, 0))              AS f_claude,
+         SUM(IFF(bot_label IN ('Perplexity-User', 'PerplexityBot'), requests, 0)) AS f_perplexity
+  FROM agg_bot_requests_daily
+  WHERE bot_purpose = 'live_fetch' AND bot_label <> 'Claude-User · Claude Code'
+    AND is_html_200 AND day BETWEEN %(start)s AND %(end)s
+  GROUP BY ALL
+), v AS (
+  SELECT host, path, SUM(ai_sessions) AS visits, SUM(ai_chatgpt) AS v_chatgpt,
+         SUM(ai_claude) AS v_claude, SUM(ai_perplexity) AS v_perplexity
+  FROM agg_human_sessions_daily
+  WHERE day BETWEEN %(start)s AND %(end)s
+  GROUP BY ALL
+)
+SELECT f.page_type,
+       SUM(f.fetches) AS live_fetches,
+       100 * SUM(COALESCE(v.visits, 0))       / NULLIF(SUM(f.fetches), 0)      AS ctr_all,
+       100 * SUM(COALESCE(v.v_chatgpt, 0))    / NULLIF(SUM(f.f_chatgpt), 0)    AS ctr_chatgpt,
+       100 * SUM(COALESCE(v.v_claude, 0))     / NULLIF(SUM(f.f_claude), 0)     AS ctr_claude,
+       100 * SUM(COALESCE(v.v_perplexity, 0)) / NULLIF(SUM(f.f_perplexity), 0) AS ctr_perplexity
+FROM f LEFT JOIN v ON v.host = f.host AND v.path = f.path
+GROUP BY 1
+HAVING SUM(f.fetches) >= 1000
+ORDER BY ctr_all DESC;
+-- Weekly trend: add DATE_TRUNC('week', day) to both CTEs and the join.
 ```
 
 ---
